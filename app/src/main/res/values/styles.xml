@@ -1,0 +1,38 @@
+<resources>
+
+    <style name="Widget.Dantotsu.AppWidget.Container" parent="android:Widget">
+        <item name="android:id">@android:id/background</item>
+        <item name="android:background">?android:attr/colorBackground</item>
+    </style>
+
+    <style name="Widget.Dantotsu.AppWidget.InnerView" parent="android:Widget">
+        <item name="android:background">?android:attr/colorBackground</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+    </style>
+
+    <style name="ExoMediaButton">
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:tint">#FFFFFFFF</item>
+        <item name="android:scaleType">center</item>
+    </style>
+
+    <style name="ExoMediaButton.Play" parent="ExoMediaButton" />
+
+    <style name="ExoMediaButton.Pause" parent="ExoMediaButton" />
+
+    <style name="DantotsuCastButton">
+        <item name="mediaRouteButtonTint">#FFFFFFFF</item>
+    </style>
+
+    <style name="ThemeOverlay.Dantotsu.Player" parent="">
+        <item name="mediaRouteButtonStyle">@style/DantotsuCastButton</item>
+        <item name="sliderStyle">@style/Widget.Material3.Slider.Legacy</item>
+    </style>
+    <style name="Widget.Dantotsu.Slider.Reader" parent="Widget.Material3.Slider">
+        <item name="labelStyle">@style/fontTooltip</item>
+    </style>
+
+    <style name="ThemeOverlay.Dantotsu.ReaderSlider" parent="">
+        <item name="sliderStyle">@style/Widget.Dantotsu.Slider.Reader</item>
+    </style>
+</resources>

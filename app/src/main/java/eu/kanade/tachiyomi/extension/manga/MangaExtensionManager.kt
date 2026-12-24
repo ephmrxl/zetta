@@ -1,0 +1,377 @@
+package eu.kanade.tachiyomi.extension.manga
+
+import android.content.Context
+import android.graphics.drawable.Drawable
+import ani.dantotsu.media.MediaType
+import ani.dantotsu.parsers.ExtensionRepoMetaHelper
+import ani.dantotsu.snackString
+import ani.dantotsu.util.Logger
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.extension.InstallStep
+import eu.kanade.tachiyomi.extension.manga.api.MangaExtensionApi
+import eu.kanade.tachiyomi.extension.manga.model.AvailableMangaSources
+import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
+import eu.kanade.tachiyomi.extension.model.ExtensionLoadError
+import eu.kanade.tachiyomi.extension.model.withFailure
+import eu.kanade.tachiyomi.extension.model.withoutPackage
+import eu.kanade.tachiyomi.extension.util.ExtensionInstallReceiver
+import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.extension.util.RepoFetch
+import eu.kanade.tachiyomi.extension.util.findListing
+import eu.kanade.tachiyomi.extension.util.isOlderThan
+import eu.kanade.tachiyomi.extension.util.isOrphanedIn
+import eu.kanade.tachiyomi.extension.util.mergeSharedKeys
+import eu.kanade.tachiyomi.util.preference.plusAssign
+import eu.kanade.tachiyomi.util.system.getApplicationIcon
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import rx.Observable
+import tachiyomi.core.util.lang.launchNow
+import tachiyomi.core.util.lang.withUIContext
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import tachiyomi.domain.source.manga.model.MangaSourceData
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.util.Locale
+
+/**
+ * The manager of extensions installed as another apk which extend the available sources. It handles
+ * the retrieval of remotely available extensions as well as installing, updating and removing them.
+ * To avoid malicious distribution, every extension must be signed and it will only be loaded if its
+ * signature is trusted, otherwise the user will be prompted with a warning to trust it before being
+ * loaded.
+ *
+ * @param context The application context.
+ * @param preferences The application preferences.
+ */
+@Inject
+@SingleIn(AppScope::class)
+class MangaExtensionManager(
+    private val context: Context,
+    private val preferences: SourcePreferences,
+) {
+
+    var isInitialized = false
+        private set
+
+    private val _isInitializedFlow = MutableStateFlow(false)
+    val isInitializedFlow = _isInitializedFlow.asStateFlow()
+
+    suspend fun awaitInitialized() {
+        if (isInitialized) return
+        _isInitializedFlow.first { it }
+    }
+
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    /**
+     * API where all the available extensions can be found.
+     */
+    private val api = MangaExtensionApi()
+
+    /**
+     * The installer which installs, updates and uninstalls the extensions.
+     */
+    private val installer by lazy { ExtensionInstaller(context) }
+
+    private val iconMap = mutableMapOf<String, Drawable>()
+
+    private val _installedExtensionsFlow = MutableStateFlow(emptyList<MangaExtension.Installed>())
+    val installedExtensionsFlow = _installedExtensionsFlow.asStateFlow()
+
+    private var subLanguagesEnabledOnFirstRun = preferences.enabledLanguages().isSet()
+
+    fun getAppIconForSource(sourceId: Long): Drawable? {
+        val extension = _installedExtensionsFlow.value
+            .find { ext -> ext.sources.any { it.id == sourceId } } ?: return null
+        iconMap[extension.pkgName]?.let { return it }
+        val icon = extension.icon
+            ?: context.getApplicationIcon(extension.pkgName)
+            ?: return null
+        iconMap[extension.pkgName] = icon
+        return icon
+    }
+
+    private val _availableExtensionsFlow = MutableStateFlow(emptyList<MangaExtension.Available>())
+    val availableExtensionsFlow = _availableExtensionsFlow.asStateFlow()
+
+    // Every repo's listings: the flow above leaves out the ones another repo has too
+    @Volatile
+    private var repoFetch = RepoFetch<MangaExtension.Available>()
+
+    private var availableExtensionsSourcesData: Map<Long, MangaSourceData> = emptyMap()
+
+    private fun setupAvailableExtensionsSourcesDataMap(extensions: List<MangaExtension.Available>) {
+        availableExtensionsSourcesData = extensions
+            .flatMap { ext -> ext.sources.map { it.toSourceData() } }
+            .associateBy { it.id }
+    }
+
+    fun getSourceData(id: Long) = availableExtensionsSourcesData[id]
+
+    private val _untrustedExtensionsFlow = MutableStateFlow(emptyList<MangaExtension.Untrusted>())
+    val untrustedExtensionsFlow = _untrustedExtensionsFlow.asStateFlow()
+
+    private val _failedExtensionsFlow = MutableStateFlow(emptyList<ExtensionLoadError>())
+    val failedExtensionsFlow = _failedExtensionsFlow.asStateFlow()
+
+    init {
+        scope.launch {
+            initExtensions()
+            ExtensionInstallReceiver().setMangaListener(InstallationListener()).register(context)
+        }
+    }
+
+    /**
+     * Loads and registers the installed extensions.
+     */
+    private fun initExtensions() {
+        val extensions = ExtensionLoader.loadMangaExtensions(context)
+
+        _installedExtensionsFlow.value = extensions
+            .filterIsInstance<MangaLoadResult.Success>()
+            .map { it.extension }
+
+        _untrustedExtensionsFlow.value = extensions
+            .filterIsInstance<MangaLoadResult.Untrusted>()
+            .map { it.extension }
+
+        _failedExtensionsFlow.value = extensions
+            .filterIsInstance<MangaLoadResult.Error>()
+            .map { it.error }
+
+        isInitialized = true
+        _isInitializedFlow.value = true
+    }
+
+    /**
+     * Finds the available extensions in the [api] and updates [availableExtensions].
+     */
+    suspend fun findAvailableExtensions() {
+        val fetch: RepoFetch<MangaExtension.Available> = try {
+            api.findMangaExtensions()
+        } catch (e: Exception) {
+            Logger.log(e)
+            withUIContext { snackString("Failed to get manga extensions") }
+            RepoFetch()
+        }
+        val extensions = fetch.listings
+
+        enableAdditionalSubLanguages(extensions)
+
+        repoFetch = fetch
+        _availableExtensionsFlow.value = extensions.mergeSharedKeys()
+        updatedInstalledExtensionsStatuses()
+        setupAvailableExtensionsSourcesDataMap(extensions)
+    }
+
+    /**
+     * Enables the additional sub-languages in the app first run. This addresses
+     * the issue where users still need to enable some specific languages even when
+     * the device language is inside that major group. As an example, if a user
+     * has a zh device language, the app will also enable zh-Hans and zh-Hant.
+     *
+     * If the user have already changed the enabledLanguages preference value once,
+     * the new languages will not be added to respect the user enabled choices.
+     */
+    private fun enableAdditionalSubLanguages(extensions: List<MangaExtension.Available>) {
+        if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
+            return
+        }
+
+        // Use the source lang as some aren't present on the extension level.
+        val availableLanguages = extensions
+            .flatMap(MangaExtension.Available::sources)
+            .distinctBy(AvailableMangaSources::lang)
+            .map(AvailableMangaSources::lang)
+
+        val deviceLanguage = Locale.getDefault().language
+        val defaultLanguages = preferences.enabledLanguages().defaultValue()
+        val languagesToEnable = availableLanguages.filter {
+            it != deviceLanguage && it.startsWith(deviceLanguage)
+        }
+
+        preferences.enabledLanguages().set(defaultLanguages + languagesToEnable)
+        subLanguagesEnabledOnFirstRun = true
+    }
+
+    /**
+     * Sets what the repos say about each installed extension: its update, repo and whether it is orphaned.
+     */
+    private fun updatedInstalledExtensionsStatuses() {
+        if (repoFetch.listings.isEmpty()) {
+            preferences.mangaExtensionUpdatesCount().set(0)
+            return
+        }
+        _installedExtensionsFlow.update { installed -> installed.map { it.withRepoStatus() } }
+        updatePendingUpdatesCount()
+    }
+
+    /**
+     * Returns an observable of the installation process for the given extension. It will complete
+     * once the extension is installed or throws an error. The process will be canceled if
+     * unsubscribed before its completion.
+     *
+     * @param extension The extension to be installed.
+     */
+    fun installExtension(extension: MangaExtension.Available): Observable<InstallStep> {
+        ani.dantotsu.parsers.ExtensionRepoMetaHelper.saveInstalledExtensionRepo(
+            extension.pkgName,
+            extension.repository,
+            extension.repoName
+        )
+        return installer.downloadAndInstall(
+            api.getMangaApkUrl(extension), extension.pkgName,
+            extension.name, MediaType.MANGA
+        )
+    }
+
+    /**
+     * Returns an observable of the installation process for the given extension. It will complete
+     * once the extension is updated or throws an error. The process will be canceled if
+     * unsubscribed before its completion.
+     *
+     * @param extension The extension to be updated.
+     */
+    fun updateExtension(extension: MangaExtension.Installed): Observable<InstallStep> {
+        val availableExt = extension.findListing(repoFetch.listings)
+            ?: return Observable.empty()
+        return installExtension(availableExt)
+    }
+
+    fun cancelInstallUpdateExtension(extension: MangaExtension) {
+        installer.cancelInstall(extension.pkgName)
+    }
+
+    /**
+     * Sets to "installing" status of an extension installation.
+     *
+     * @param downloadId The id of the download.
+     */
+    fun setInstalling(downloadId: Long) {
+        installer.updateInstallStep(downloadId, InstallStep.Installing)
+    }
+
+    fun updateInstallStep(downloadId: Long, step: InstallStep) {
+        installer.updateInstallStep(downloadId, step)
+    }
+
+    /**
+     * Uninstalls the extension that matches the given package name.
+     *
+     * @param pkgName The package name of the application to uninstall.
+     */
+    fun uninstallExtension(pkgName: String) {
+        installer.uninstallApk(pkgName)
+    }
+
+    /**
+     * Registers the given extension in this and the source managers.
+     *
+     * @param extension The extension to be registered.
+     */
+    private fun registerNewExtension(extension: MangaExtension.Installed) {
+        _failedExtensionsFlow.value = _failedExtensionsFlow.value.withoutPackage(extension.pkgName)
+        _installedExtensionsFlow.value += extension
+    }
+
+    /**
+     * Registers the given updated extension in this and the source managers previously removing
+     * the outdated ones.
+     *
+     * @param extension The extension to be registered.
+     */
+    private fun registerUpdatedExtension(extension: MangaExtension.Installed) {
+        _failedExtensionsFlow.value = _failedExtensionsFlow.value.withoutPackage(extension.pkgName)
+        val mutInstalledExtensions = _installedExtensionsFlow.value.toMutableList()
+        val index = mutInstalledExtensions.indexOfFirst { it.pkgName == extension.pkgName }
+        if (index != -1) {
+            mutInstalledExtensions[index] = extension
+        } else {
+            mutInstalledExtensions.add(extension)
+        }
+        _installedExtensionsFlow.value = mutInstalledExtensions
+    }
+
+    /**
+     * Unregisters the extension in this and the source managers given its package name. Note this
+     * method is called for every uninstalled application in the system.
+     *
+     * @param pkgName The package name of the uninstalled application.
+     */
+    private fun unregisterExtension(pkgName: String) {
+        val installedExtension = _installedExtensionsFlow.value.find { it.pkgName == pkgName }
+        if (installedExtension != null) {
+            _installedExtensionsFlow.value -= installedExtension
+        }
+        val untrustedExtension = _untrustedExtensionsFlow.value.find { it.pkgName == pkgName }
+        if (untrustedExtension != null) {
+            _untrustedExtensionsFlow.value -= untrustedExtension
+        }
+        _failedExtensionsFlow.value = _failedExtensionsFlow.value.withoutPackage(pkgName)
+    }
+
+    /**
+     * Listener which receives events of the extensions being installed, updated or removed.
+     */
+    private inner class InstallationListener : ExtensionInstallReceiver.MangaListener {
+
+        override fun onExtensionInstalled(extension: MangaExtension.Installed) {
+            registerNewExtension(extension.withRepoStatus())
+            updatePendingUpdatesCount()
+        }
+
+        override fun onExtensionUpdated(extension: MangaExtension.Installed) {
+            registerUpdatedExtension(extension.withRepoStatus())
+            updatePendingUpdatesCount()
+        }
+
+        override fun onExtensionUntrusted(extension: MangaExtension.Untrusted) {
+            _untrustedExtensionsFlow.value += extension
+        }
+
+        override fun onExtensionLoadFailed(error: ExtensionLoadError) {
+            _failedExtensionsFlow.value = _failedExtensionsFlow.value.withFailure(error)
+        }
+
+        override fun onPackageUninstalled(pkgName: String) {
+            unregisterExtension(pkgName)
+            updatePendingUpdatesCount()
+        }
+    }
+
+    private fun MangaExtension.Installed.withRepoStatus(): MangaExtension.Installed {
+        val fetch = repoFetch
+        if (fetch.listings.isEmpty()) return this
+        val listing = findListing(fetch.listings)
+            ?: return copy(hasUpdate = false, isObsolete = isOrphanedIn(fetch))
+
+        val repo = listing.repository to listing.repoName
+        if (ExtensionRepoMetaHelper.getInstalledExtensionRepo(pkgName) != repo) {
+            ExtensionRepoMetaHelper.saveInstalledExtensionRepo(pkgName, repo.first, repo.second)
+        }
+        return copy(
+            hasUpdate = isOlderThan(listing),
+            isObsolete = false,
+            isUnofficial = false,
+            repository = repo.first,
+            repoName = repo.second,
+        )
+    }
+
+    private fun updatePendingUpdatesCount() {
+        preferences.mangaExtensionUpdatesCount()
+            .set(_installedExtensionsFlow.value.count { it.hasUpdate })
+    }
+}
