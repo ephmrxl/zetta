@@ -3,8 +3,8 @@
 > Dokumen ini ditujukan untuk developer atau AI coding agent yang akan mengerjakan proyek.
 > Fakta tentang repo dan API dicek pada **23 Desember 2026**. Cek ulang sebelum mulai.
 
-- **Repo target:** `<URL_REPO_GITHUB_KAMU>` ← isi dulu
-- **Nama aplikasi / package:** `<NAMA_APP>` / `<com.namakamu.app>` ← isi dulu
+- **Repo target:** `https://github.com/ephmrxl/zetta`
+- **Nama aplikasi / package:** `Zetta / `com.zetta.app`
 - **Platform:** Android saja, minSdk 26 (Android 8.0)
 - **Gambar referensi:** `docs/referensi/`
 
@@ -322,9 +322,8 @@ Kerjakan berurutan. Satu fase = satu PR. Jangan lanjut sebelum syarat selesai te
 
 ## 14. Belum pasti / perlu diputuskan pemilik
 
-- [ ] URL repo, nama app, package
 - [ ] Endpoint trending, covers, dan library MangaBaka (cek `api.json`)
 - [ ] Ketersediaan `bannerImage` untuk banyak judul (uji 50 judul populer)
 - [ ] Kondisi migrasi Compose di Dantotsu
-- [ ] Bahasa default UI (saran: Indonesia + Inggris)
-- [ ] Impor library dari Dantotsu lama: perlu atau tidak
+- [ ] Bahasa default UI (saran: Inggris)
+- [ ] Impor library dari Dantotsu lama: tidak
