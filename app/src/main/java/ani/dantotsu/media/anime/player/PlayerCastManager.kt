@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.mediarouter.media.MediaRouter
 import androidx.mediarouter.media.MediaRouterParams
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.defaultHeaders
 import ani.dantotsu.media.Media
@@ -161,6 +162,7 @@ class PlayerCastManager(
     }
 
     private fun initCastApi() {
+        if (!FeatureFlags.ANIME_ENABLED) return
         try {
             try {
                 MediaRouter.getInstance(activity).routerParams = MediaRouterParams.Builder()

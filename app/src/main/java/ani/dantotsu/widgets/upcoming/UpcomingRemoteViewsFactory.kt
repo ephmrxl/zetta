@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.media.Media
@@ -73,6 +74,11 @@ class UpcomingRemoteViewsFactory(private val context: Context) :
     }
 
     private fun fillWidgetItems() {
+        if (!FeatureFlags.ANIME_ENABLED) {
+            widgetItems.clear()
+            refreshing = false
+            return
+        }
         refreshing = true
         val userId = PrefManager.getVal<String>(PrefName.AnilistUserId)
         val prefs = context.getSharedPreferences(UpcomingWidget.PREFS_NAME, Context.MODE_PRIVATE)

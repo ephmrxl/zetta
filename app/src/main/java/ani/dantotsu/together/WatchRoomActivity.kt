@@ -52,10 +52,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.copyToClipboard
 import ani.dantotsu.media.anime.MpvPlayerActivity
 import ani.dantotsu.snackString
+import ani.dantotsu.startMainActivity
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.ui.theme.DantotsuTheme
 import ani.dantotsu.ui.theme.PoppinsFamily
@@ -70,6 +72,10 @@ class WatchRoomActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!FeatureFlags.ANIME_ENABLED) {
+            startMainActivity(this)
+            return
+        }
         ThemeManager(this).applyTheme()
 
         val currentState = WatchRoomManager.state.value
@@ -101,6 +107,10 @@ class WatchRoomActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!FeatureFlags.ANIME_ENABLED) {
+            finish()
+            return
+        }
         setIntent(intent)
         handleIncomingUri()
     }

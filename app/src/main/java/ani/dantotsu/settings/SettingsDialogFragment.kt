@@ -8,6 +8,7 @@ import android.content.Intent
 import android.view.View
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 import ani.dantotsu.Refresh
@@ -197,8 +198,10 @@ class SettingsDialogFragment : ComposeBottomSheetFragment() {
             MenuRow(R.drawable.ic_download_24, stringResource(R.string.download_queue), tint = false) {
                 startActivity(Intent(activity, DownloadQueueActivity::class.java)); dismiss()
             }
-            MenuRow(R.drawable.ic_round_groups_24, stringResource(R.string.watch_rooms), tint = false) {
-                startActivity(Intent(activity, ani.dantotsu.together.WatchRoomActivity::class.java)); dismiss()
+            if (FeatureFlags.ANIME_ENABLED) {
+                MenuRow(R.drawable.ic_round_groups_24, stringResource(R.string.watch_rooms), tint = false) {
+                    startActivity(Intent(activity, ani.dantotsu.together.WatchRoomActivity::class.java)); dismiss()
+                }
             }
             MenuRow(R.drawable.ic_round_settings_24, stringResource(R.string.settings), tint = false, bottomGap = true) {
                 startActivity(Intent(activity, SettingsActivity::class.java)); dismiss()
@@ -298,7 +301,9 @@ class SettingsDialogFragment : ComposeBottomSheetFragment() {
                 })
                 add(Triple(R.drawable.ic_extension, R.string.extension_settings) { startActivity(Intent(activity, ExtensionsActivity::class.java)); dismiss() })
                 add(Triple(R.drawable.ic_download_24, R.string.download_queue) { startActivity(Intent(activity, DownloadQueueActivity::class.java)); dismiss() })
-                add(Triple(R.drawable.ic_round_groups_24, R.string.watch_rooms) { startActivity(Intent(activity, ani.dantotsu.together.WatchRoomActivity::class.java)); dismiss() })
+                if (FeatureFlags.ANIME_ENABLED) {
+                    add(Triple(R.drawable.ic_round_groups_24, R.string.watch_rooms) { startActivity(Intent(activity, ani.dantotsu.together.WatchRoomActivity::class.java)); dismiss() })
+                }
                 add(Triple(R.drawable.ic_round_settings_24, R.string.settings) { startActivity(Intent(activity, SettingsActivity::class.java)); dismiss() })
             }
             // one list: rounded outer corners, small inner ones, a 2dp gap between rows

@@ -60,6 +60,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.FileUrl
 import ani.dantotsu.NoPaddingArrayAdapter
 import ani.dantotsu.R
@@ -427,6 +428,7 @@ class MpvPlayerActivity : AppCompatActivity() {
             coverUrl: String?,
             isTogether: Boolean
         ) {
+            if (!FeatureFlags.ANIME_ENABLED) return
             val streamFormat = when {
                 streamUrl.contains(".m3u8", ignoreCase = true) -> VideoType.M3U8
                 streamUrl.contains(".mpd", ignoreCase = true) -> VideoType.DASH
@@ -498,6 +500,11 @@ class MpvPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!FeatureFlags.ANIME_ENABLED) {
+            startMainActivity(this)
+            finish()
+            return
+        }
         livePlayers.incrementAndGet()
 
         if (!initialized) {

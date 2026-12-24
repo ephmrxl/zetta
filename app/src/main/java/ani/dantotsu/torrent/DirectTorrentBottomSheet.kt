@@ -18,6 +18,7 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.FileUrl
 import ani.dantotsu.DropdownAdapter
 import ani.dantotsu.R
@@ -462,6 +463,10 @@ class DirectTorrentBottomSheet : ComposeBottomSheetFragment() {
         val torrent = loadedTorrent ?: return
         val torrentManager = Injekt.get<TorrentServerManager>()
         val currentAct = activity ?: currActivity() ?: return
+        if (!FeatureFlags.ANIME_ENABLED) {
+            dismissAllowingStateLoss()
+            return
+        }
 
         val cleanTitle = clickedFileStat.path.replace('\\', '/').substringAfterLast('/')
         ui.progress = true

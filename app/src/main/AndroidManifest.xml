@@ -86,6 +86,7 @@
 
         <receiver
             android:name=".widgets.upcoming.UpcomingWidget"
+            android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -97,6 +98,7 @@
         </receiver>
         <activity
             android:name=".widgets.upcoming.UpcomingWidgetConfigure"
+            android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
@@ -198,6 +200,7 @@
         <activity android:name=".settings.PlayerSettingsActivity" />
         <activity
             android:name=".together.WatchRoomActivity"
+            android:enabled="false"
             android:exported="true"
             android:launchMode="singleTop" />
         <activity android:name=".settings.PlayerInternalSettingsActivity" />
@@ -669,6 +672,7 @@
 
         <service
             android:name=".widgets.upcoming.UpcomingRemoteViewsService"
+            android:enabled="false"
             android:exported="true"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <service
@@ -721,6 +725,7 @@
 
         <activity
             android:name=".media.anime.cast.CastExpandedControllerActivity"
+            android:enabled="false"
             android:exported="false"
             android:launchMode="singleTask"
             android:theme="@style/Theme.AppCompat.NoActionBar" />

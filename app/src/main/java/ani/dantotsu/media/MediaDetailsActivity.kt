@@ -39,6 +39,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import ani.dantotsu.App
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.GesturesListener
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
@@ -884,6 +885,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
     }
 
     private fun resolveCompactPlaybackSource(targetMedia: Media): CompactPlaybackSource? {
+        if (!FeatureFlags.ANIME_ENABLED) return null
         if (!::binding.isInitialized || targetMedia.anime == null) return null
         if (!PrefManager.getVal<Boolean>(PrefName.CompactPlayerViewEnabled)) return null
         if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return null
@@ -1173,6 +1175,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
     }
 
     private fun expandCompactToFullscreen() {
+        if (!FeatureFlags.ANIME_ENABLED) return
         saveCompactPosition()
         val resumePos = compactPlayerManager?.mpvView?.currentPosition?.value ?: 0L
         stopCompactPlayback(restoreAppRpc = false)

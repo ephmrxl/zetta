@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.defaultHeaders
 import ani.dantotsu.download.DownloadedType
@@ -43,6 +44,7 @@ object Helper {
         sourceMedia: Media? = null,
         episodeImage: String? = null
     ) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         if (PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly) && !isWifiConnected(context)) {
             snackString(context.getString(R.string.download_wifi_only_warning))
             return

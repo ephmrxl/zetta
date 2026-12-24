@@ -82,6 +82,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.GenresViewModel
@@ -344,6 +345,7 @@ class MediaInfoFragment : Fragment() {
         audioOnly: Boolean = false,
         onPlayAudio: (AnimeThemeTrack, AnimeThemeVideo) -> Unit
     ) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         val vid = selectedVideo ?: track.primaryVideo
         if (audioOnly && vid != null && !vid.audioUrl.isNullOrBlank()) {
             onPlayAudio(track, vid)
@@ -369,6 +371,7 @@ class MediaInfoFragment : Fragment() {
     }
 
     private fun launchThemeStandaloneVideo(media: Media, track: AnimeThemeTrack, streamUrl: String) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         MpvPlayerActivity.launchStandaloneStream(
             context = requireContext(),
             title = media.userPreferredName,

@@ -11,6 +11,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.util.Logger
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,10 @@ class CastProxyServerService : Service() {
     override fun onBind(p0: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!FeatureFlags.ANIME_ENABLED) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -122,6 +127,7 @@ class CastProxyServerService : Service() {
         val isRunning = _isRunning.asStateFlow()
 
         fun start(context: Context) {
+            if (!FeatureFlags.ANIME_ENABLED) return
             val address = CastProxyServer.getLocalIpAddress()
             val intent = Intent(context, CastProxyServerService::class.java).apply {
                 putExtra(EXTRA_ADDRESS, address)
@@ -134,6 +140,7 @@ class CastProxyServerService : Service() {
         }
 
         fun stop(context: Context) {
+            if (!FeatureFlags.ANIME_ENABLED) return
             val intent = Intent(context, CastProxyServerService::class.java).apply {
                 action = ACTION_STOP
             }

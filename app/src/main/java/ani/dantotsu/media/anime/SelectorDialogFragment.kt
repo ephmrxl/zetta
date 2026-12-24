@@ -35,6 +35,7 @@ import androidx.lifecycle.withCreated
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.BottomSheetDialogFragment
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.addons.download.DownloadAddonManager
 import ani.dantotsu.torrent.TorrentLinks
@@ -519,6 +520,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
         selectedSubtitles: MutableList<String>,
         selectedAudioTracks: MutableList<String>
     ): Boolean {
+        if (!FeatureFlags.ANIME_ENABLED) return false
         val downloadAddonManager: DownloadAddonManager = Injekt.get()
         if (!downloadAddonManager.isAvailable()) {
             withContext(Dispatchers.Main) { showDownloadAddonNotInstalledDialog() }
@@ -861,6 +863,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
     @OptIn(DelicateCoroutinesApi::class)
     @SuppressLint("UnsafeOptInUsageError")
     fun startExoplayer(media: Media) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         if (!isAdded || view == null) return
         prevEpisode = null
 
@@ -908,6 +911,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
     }
 
     private fun launchExternalMagnetPlayer(ep: Episode, video: Video) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         try {
             externalPlayerResult.launch(exportMagnetIntent(ep, video))
         } catch (e: ActivityNotFoundException) {
@@ -932,6 +936,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
     }
 
     private fun launchDefaultExoplayer(media: Media) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         dismissAllowingStateLoss()
         if (launch == true) {
             stopAddingToList()

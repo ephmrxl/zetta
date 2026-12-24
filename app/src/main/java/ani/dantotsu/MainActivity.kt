@@ -557,11 +557,13 @@ class MainActivity : AppCompatActivity() {
             AudioHelper.run(this, R.raw.audio)
             PrefManager.setVal(PrefName.OC, false)
         }
-        val torrentManager = Injekt.get<TorrentServerManager>()
-        if (torrentManager.isAvailable() && PrefManager.getVal(PrefName.TorrentEnabled)) {
-            launchIO {
-                if (!TorrentServerService.isRunning()) {
-                    TorrentServerService.start()
+        if (FeatureFlags.ANIME_ENABLED) {
+            val torrentManager = Injekt.get<TorrentServerManager>()
+            if (torrentManager.isAvailable() && PrefManager.getVal(PrefName.TorrentEnabled)) {
+                launchIO {
+                    if (!TorrentServerService.isRunning()) {
+                        TorrentServerService.start()
+                    }
                 }
             }
         }
@@ -685,6 +687,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleTorrentIntent(uri: Uri): Boolean {
+        if (!FeatureFlags.ANIME_ENABLED) return true
         ani.dantotsu.torrent.DirectTorrentBottomSheet.newInstance(uri.toString())
             .show(supportFragmentManager, "DirectTorrentBottomSheet")
         return true

@@ -3,6 +3,7 @@ package ani.dantotsu.connections.anilist
 import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.loadMedia
 import ani.dantotsu.startMainActivity
 import ani.dantotsu.themes.ThemeManager
@@ -19,6 +20,7 @@ class UrlMedia : Activity() {
             // A negative id is a Comick or MangaBaka title's own (from its notifications).
             if (mediaId != null) {
                 val mediaType = extras?.getString("mediaType") ?: "ANIME"
+                if (redirectIfAnimeDisabled(mediaType)) return
                 val isMAL = extras?.getBoolean("mal", false) ?: false
                 val continueMedia = extras?.getBoolean("continue", true) ?: true
                 loadMedia = mediaId
@@ -101,6 +103,7 @@ class UrlMedia : Activity() {
             "manga", "read" -> "MANGA"
             else -> firstSegment.uppercase()
         }
+        if (redirectIfAnimeDisabled(mediaType)) return
 
         startMainActivity(
             this,
@@ -116,6 +119,7 @@ class UrlMedia : Activity() {
                 ?: intent?.extras?.getInt("media", 0) ?: 0
             val isMAL = data.host != "anilist.co"
             val mediaType = type?.uppercase()
+            if (redirectIfAnimeDisabled(mediaType)) return
             startMainActivity(
                 this,
                 createMediaBundle(id, isMAL, false, mediaType)
@@ -139,6 +143,13 @@ class UrlMedia : Activity() {
         }
     }
 
+    private fun redirectIfAnimeDisabled(mediaType: String?): Boolean {
+        if (FeatureFlags.ANIME_ENABLED) return false
+        if (mediaType?.equals("ANIME", ignoreCase = true) != true) return false
+        startMainActivity(this)
+        return true
+    }
+
     private fun createUserBundle(username: String): Bundle {
         return Bundle().apply {
             putString("username", username)
@@ -153,6 +164,10 @@ class UrlMedia : Activity() {
     ) {
         when (action) {
             "anime", "watch" -> {
+                if (!FeatureFlags.ANIME_ENABLED) {
+                    startMainActivity(this)
+                    return
+                }
                 val id = idStr?.toIntOrNull() ?: uri.getQueryParameter("id")?.toIntOrNull()
                 if (id != null && id > 0) {
                     loadMedia = id
@@ -179,6 +194,7 @@ class UrlMedia : Activity() {
             "media", "open" -> {
                 val id = idStr?.toIntOrNull() ?: uri.getQueryParameter("id")?.toIntOrNull()
                 val type = (uri.getQueryParameter("type") ?: "ANIME").uppercase()
+                if (redirectIfAnimeDisabled(type)) return
                 if (id != null && id > 0) {
                     loadMedia = id
                     startMainActivity(
@@ -198,6 +214,10 @@ class UrlMedia : Activity() {
                 }
             }
             "together" -> {
+                if (!FeatureFlags.ANIME_ENABLED) {
+                    startMainActivity(this)
+                    return
+                }
                 startActivity(
                     android.content.Intent(this, ani.dantotsu.together.WatchRoomActivity::class.java).apply {
                         data = uri
