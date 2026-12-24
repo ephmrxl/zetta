@@ -236,6 +236,10 @@ fun openSettings(context: Context, channelId: String?): Boolean {
  * @param link the link to open
  */
 fun openOrCopyAnilistLink(link: String) {
+    if (link.startsWith("https://anilist.co/anime/") && !FeatureFlags.ANIME_ENABLED) {
+        copyToClipboard(link, true)
+        return
+    }
     if (link.startsWith("https://anilist.co/anime/") || link.startsWith("https://anilist.co/manga/")) {
         val mangaAnime = link.substringAfter("https://anilist.co/").substringBefore("/")
         val id =

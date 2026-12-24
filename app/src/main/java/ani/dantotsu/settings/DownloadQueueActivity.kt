@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.anime.AnimeDownloaderService
@@ -144,19 +145,25 @@ class DownloadQueueActivity : AppCompatActivity() {
                             AppSwitch(viewModel.autoDelete, onCheckedChange = viewModel::updateAutoDelete)
                         }
                     }
+                    val tabs = if (FeatureFlags.ANIME_ENABLED) {
+                        listOf("Anime", "Manga", "Novel")
+                    } else {
+                        listOf("Manga", "Novel")
+                    }
                     PrimaryTabRow(
-                        selectedTabIndex = viewModel.selectedTabPosition, containerColor = MaterialTheme.colorScheme.background,
+                        selectedTabIndex = viewModel.selectedTabPosition.coerceIn(0, tabs.lastIndex), containerColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     ) {
-                        listOf("Anime", "Manga", "Novel").forEachIndexed { i, name ->
+                        tabs.forEachIndexed { i, name ->
                             Tab(
                                 selected = viewModel.selectedTabPosition == i,
                                 selectedContentColor = MaterialTheme.colorScheme.primary,
                                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 onClick = { viewModel.selectTab(i) },
                                 text = {
+                                    val count = viewModel.tabCounts.getOrNull(i) ?: 0
                                     Text(
-                                        if (viewModel.tabCounts[i] > 0) "$name (${viewModel.tabCounts[i]})" else name,
+                                        if (count > 0) "$name ($count)" else name,
                                         style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold),
                                     )
                                 },

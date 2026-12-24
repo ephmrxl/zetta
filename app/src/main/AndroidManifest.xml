@@ -536,6 +536,8 @@
                 <data android:host="myanimelist.net" />
                 <data android:pathPrefix="/manga" />
             </intent-filter>
+            <!-- Anime deep-link chooser hidden while FeatureFlags.ANIME_ENABLED = false -->
+            <!--
             <intent-filter android:label="@string/watch_on_dantotsu">
                 <action android:name="android.intent.action.VIEW" />
 
@@ -548,6 +550,7 @@
                 <data android:host="myanimelist.net" />
                 <data android:pathPrefix="/anime" />
             </intent-filter>
+            -->
             <intent-filter android:label="@string/view_profile_in_dantotsu">
                 <action android:name="android.intent.action.VIEW" />
 

@@ -18,6 +18,7 @@ import android.graphics.drawable.GradientDrawable
 import android.widget.RemoteViews
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 import ani.dantotsu.util.BitmapUtil
@@ -69,6 +70,7 @@ class ContinueWidget : AppWidgetProvider() {
             detail: String?,
             isExiting: Boolean
         ) {
+            if (!FeatureFlags.ANIME_ENABLED) return
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val editor = prefs.edit()
             if (!isExiting && !title.isNullOrEmpty()) {
@@ -176,7 +178,14 @@ class ContinueWidget : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val isActive = prefs.getBoolean(KEY_IS_ACTIVE, false)
+            val rawIsActive = prefs.getBoolean(KEY_IS_ACTIVE, false)
+            val activeHeader = prefs.getString(KEY_ACTIVE_HEADER, "") ?: ""
+            val activeIcon = prefs.getInt(KEY_ACTIVE_ICON_RES, 0)
+            val animeActive = !FeatureFlags.ANIME_ENABLED && rawIsActive && (
+                activeHeader.contains("WATCHING", ignoreCase = true) ||
+                    activeIcon == R.drawable.ic_round_play_circle_24
+                )
+            val isActive = rawIsActive && !animeActive
 
             val headerText: String
             val titleText: String
@@ -191,7 +200,7 @@ class ContinueWidget : AppWidgetProvider() {
                 coverUrl = prefs.getString(KEY_ACTIVE_COVER, null)
                 logoIconRes = prefs.getInt(KEY_ACTIVE_ICON_RES, R.drawable.ic_round_play_circle_24)
             } else {
-                val lastWatched = prefs.getString(KEY_LAST_WATCHED_TITLE, null)
+                val lastWatched = if (FeatureFlags.ANIME_ENABLED) prefs.getString(KEY_LAST_WATCHED_TITLE, null) else null
                 val lastRead = prefs.getString(KEY_LAST_READ_TITLE, null)
 
                 if (!lastWatched.isNullOrEmpty()) {

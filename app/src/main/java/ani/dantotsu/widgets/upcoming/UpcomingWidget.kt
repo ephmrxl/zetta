@@ -14,6 +14,7 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 
@@ -21,6 +22,7 @@ class UpcomingWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (!FeatureFlags.ANIME_ENABLED) return
         if (intent.action == ACTION_REFRESH) {
             val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -42,6 +44,7 @@ class UpcomingWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         appWidgetIds.forEach { appWidgetId ->
             val rv = updateAppWidget(context, appWidgetId)
             appWidgetManager.updateAppWidget(appWidgetId, rv)
@@ -57,6 +60,7 @@ class UpcomingWidget : AppWidgetProvider() {
     }
 
     override fun onEnabled(context: Context) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         super.onEnabled(context)
     }
 
@@ -71,6 +75,7 @@ class UpcomingWidget : AppWidgetProvider() {
         newOptions: Bundle?
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        if (!FeatureFlags.ANIME_ENABLED) return
         if (context != null && appWidgetManager != null) {
             val views = updateAppWidget(context, appWidgetId)
             appWidgetManager.updateAppWidget(appWidgetId, views)

@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.databinding.UpcomingWidgetConfigureBinding
 import ani.dantotsu.getThemeColor
@@ -43,6 +44,10 @@ class UpcomingWidgetConfigure : AppCompatActivity(),
     public override fun onCreate(icicle: Bundle?) {
         ThemeManager(this).applyTheme()
         super.onCreate(icicle)
+        if (!FeatureFlags.ANIME_ENABLED) {
+            finish()
+            return
+        }
         setResult(RESULT_CANCELED)
 
         binding = UpcomingWidgetConfigureBinding.inflate(layoutInflater)

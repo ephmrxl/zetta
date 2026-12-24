@@ -10,9 +10,11 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.MainActivity
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
@@ -165,10 +167,15 @@ class ProfileStatsWidget : AppWidgetProvider() {
                         }
                         
                         setTextViewText(R.id.userLabel, context.getString(R.string.user_stats, userName))
-                        setTextViewText(R.id.topLeftItem, animeCount.toString())
-                        setTextViewText(R.id.topLeftLabel, context.getString(R.string.anime_watched))
-                        setTextViewText(R.id.topRightItem, episodesWatched.toString())
-                        setTextViewText(R.id.topRightLabel, context.getString(R.string.episodes_watched_n))
+                        if (FeatureFlags.ANIME_ENABLED) {
+                            setTextViewText(R.id.topLeftItem, animeCount.toString())
+                            setTextViewText(R.id.topLeftLabel, context.getString(R.string.anime_watched))
+                            setTextViewText(R.id.topRightItem, episodesWatched.toString())
+                            setTextViewText(R.id.topRightLabel, context.getString(R.string.episodes_watched_n))
+                        } else {
+                            setViewVisibility(R.id.animeStatsRow, View.GONE)
+                            setViewVisibility(R.id.dividerMiddle, View.GONE)
+                        }
                         setTextViewText(R.id.bottomLeftItem, mangaCount.toString())
                         setTextViewText(R.id.bottomLeftLabel, context.getString(R.string.manga_read))
                         setTextViewText(R.id.bottomRightItem, chaptersRead.toString())
@@ -214,6 +221,10 @@ class ProfileStatsWidget : AppWidgetProvider() {
                     setTextViewText(R.id.bottomLeftLabel, "")
                     setTextViewText(R.id.bottomRightItem, context.getString(R.string.anilist))
                     setTextViewText(R.id.bottomRightLabel, "")
+                    if (!FeatureFlags.ANIME_ENABLED) {
+                        setViewVisibility(R.id.animeStatsRow, View.GONE)
+                        setViewVisibility(R.id.dividerMiddle, View.GONE)
+                    }
                     val intent = Intent(context, MainActivity::class.java)
                     val pendingIntent = PendingIntent.getActivity(
                         context, 0, intent, PendingIntent.FLAG_IMMUTABLE

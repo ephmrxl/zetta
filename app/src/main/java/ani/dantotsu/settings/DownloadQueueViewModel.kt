@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.anime.AnimeDownloaderService
@@ -34,7 +35,7 @@ import uy.kohesive.injekt.api.get
  */
 class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(app) {
     private var updateJob: Job? = null
-    var selectedTabPosition by mutableStateOf(0) // 0: Anime, 1: Manga, 2: Novel
+    var selectedTabPosition by mutableStateOf(0) // Anime / Manga / Novel when enabled; Manga / Novel otherwise
     val folderSizeCache = mutableMapOf<String, Long>()
     val coverPathCache = mutableMapOf<String, String?>()
     var items by mutableStateOf<List<DownloadsListItem>>(emptyList())
@@ -72,10 +73,17 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
     }
 
     fun getSelectedMediaType(): MediaType {
-        return when (selectedTabPosition) {
-            0 -> MediaType.ANIME
-            1 -> MediaType.MANGA
-            else -> MediaType.NOVEL
+        return if (FeatureFlags.ANIME_ENABLED) {
+            when (selectedTabPosition) {
+                0 -> MediaType.ANIME
+                1 -> MediaType.MANGA
+                else -> MediaType.NOVEL
+            }
+        } else {
+            when (selectedTabPosition) {
+                0 -> MediaType.MANGA
+                else -> MediaType.NOVEL
+            }
         }
     }
 
@@ -84,11 +92,18 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
         updateJob = viewModelScope.launch {
             while (isActive) {
                 refreshUI()
-                tabCounts = listOf(
-                    AnimeServiceDataSingleton.currentTasks.size + AnimeServiceDataSingleton.downloadQueue.size,
-                    MangaServiceDataSingleton.currentTasks.size + MangaServiceDataSingleton.downloadQueue.size,
-                    NovelServiceDataSingleton.currentTasks.size + NovelServiceDataSingleton.downloadQueue.size,
-                )
+                tabCounts = if (FeatureFlags.ANIME_ENABLED) {
+                    listOf(
+                        AnimeServiceDataSingleton.currentTasks.size + AnimeServiceDataSingleton.downloadQueue.size,
+                        MangaServiceDataSingleton.currentTasks.size + MangaServiceDataSingleton.downloadQueue.size,
+                        NovelServiceDataSingleton.currentTasks.size + NovelServiceDataSingleton.downloadQueue.size,
+                    )
+                } else {
+                    listOf(
+                        MangaServiceDataSingleton.currentTasks.size + MangaServiceDataSingleton.downloadQueue.size,
+                        NovelServiceDataSingleton.currentTasks.size + NovelServiceDataSingleton.downloadQueue.size,
+                    )
+                }
                 val currentType = getSelectedMediaType()
                 val currentTypeActiveList = getActiveQueueTasks(currentType)
                 val activeCount = currentTypeActiveList.count { it.isActive }
@@ -122,6 +137,7 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
     }
 
     private fun getActiveQueueTasks(type: MediaType): List<QueueItem> {
+        if (type == MediaType.ANIME && !FeatureFlags.ANIME_ENABLED) return emptyList()
         val activeList = when (type) {
             MediaType.ANIME -> AnimeServiceDataSingleton.currentTasks.toList().map { QueueItem.Anime(it, true) }
             MediaType.MANGA -> MangaServiceDataSingleton.currentTasks.toList().map { QueueItem.Manga(it, true) }
@@ -144,6 +160,7 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
     }
 
     private fun getDownloadsListItems(type: MediaType): List<DownloadsListItem> {
+        if (type == MediaType.ANIME && !FeatureFlags.ANIME_ENABLED) return emptyList()
         val listItems = mutableListOf<DownloadsListItem>()
 
         // 1. Active Queue Tasks
@@ -255,10 +272,12 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
     fun cancelTask(item: QueueItem) {
         when (item) {
             is QueueItem.Anime -> {
-                val intent = Intent(AnimeDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
-                    putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, item.uniqueId)
+                if (FeatureFlags.ANIME_ENABLED) {
+                    val intent = Intent(AnimeDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
+                        putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, item.uniqueId)
+                    }
+                    app.sendBroadcast(intent)
                 }
-                app.sendBroadcast(intent)
             }
             is QueueItem.Manga -> {
                 val intent = Intent(MangaDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
@@ -278,12 +297,14 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
 
     fun clearAllQueues() {
         // Clear Queues
-        AnimeServiceDataSingleton.downloadQueue.clear()
+        if (FeatureFlags.ANIME_ENABLED) {
+            AnimeServiceDataSingleton.downloadQueue.clear()
+        }
         MangaServiceDataSingleton.downloadQueue.clear()
         NovelServiceDataSingleton.downloadQueue.clear()
 
         // Cancel running tasks
-        val animeActive = AnimeServiceDataSingleton.currentTasks.toList()
+        val animeActive = if (FeatureFlags.ANIME_ENABLED) AnimeServiceDataSingleton.currentTasks.toList() else emptyList()
         for (task in animeActive) {
             val intent = Intent(AnimeDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
                 putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, task.getTaskName())
