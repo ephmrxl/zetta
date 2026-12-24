@@ -8,9 +8,21 @@ import android.os.Bundle
 import android.util.Log
 import ani.dantotsu.FeatureFlags
 import ani.dantotsu.addons.download.DownloadAddonManager
-
+import ani.dantotsu.connections.comments.CommentsAPI
+import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
+import ani.dantotsu.connections.discord.Discord
+import ani.dantotsu.connections.discord.RPC
+import ani.dantotsu.connections.discord.RPCManager
+import ani.dantotsu.notifications.TaskScheduler
+import ani.dantotsu.others.DisabledReports
+import ani.dantotsu.parsers.AnimeSources
+import ani.dantotsu.parsers.MangaSources
+import ani.dantotsu.parsers.NovelSources
+import ani.dantotsu.parsers.novel.NovelExtensionManager
+import ani.dantotsu.settings.SettingsActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.torrent.TorrentServerManager
 import ani.dantotsu.connections.remote.RemoteReceiver
 import ani.dantotsu.ui.tv.FocusHighlight
 import ani.dantotsu.util.FinalExceptionHandler
@@ -22,7 +34,6 @@ import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -195,26 +206,26 @@ class App : Application(), GraphProvider<AppGraph> {
         applicationScope.launch(Dispatchers.IO) {
             torrentServerManager = Injekt.get()
             downloadAddonManager = Injekt.get()
-        if (FeatureFlags.ANIME_ENABLED) {
-            if (torrentServerManager.isAvailable()) {
-                torrentServerManager.start()
+            if (FeatureFlags.ANIME_ENABLED) {
+                if (torrentServerManager.isAvailable()) {
+                    torrentServerManager.start()
+                }
             }
-        }
             downloadAddonManager.init()
             if (PrefManager.getVal<Int>(PrefName.CommentsEnabled) == 1) {
                 CommentsAPI.fetchAuthToken(this@App)
             }
 
-        if (FeatureFlags.ANIME_ENABLED) {
-            val useAlarmManager = PrefManager.getVal<Boolean>(PrefName.UseAlarmManager)
-            val scheduler = TaskScheduler.create(this@App, useAlarmManager)
-            try {
-                scheduler.scheduleAllTasks(this@App)
-            } catch (e: IllegalStateException) {
-                Logger.log("Failed to schedule tasks")
-                Logger.log(e)
+            if (FeatureFlags.ANIME_ENABLED) {
+                val useAlarmManager = PrefManager.getVal<Boolean>(PrefName.UseAlarmManager)
+                val scheduler = TaskScheduler.create(this@App, useAlarmManager)
+                try {
+                    scheduler.scheduleAllTasks(this@App)
+                } catch (e: IllegalStateException) {
+                    Logger.log("Failed to schedule tasks")
+                    Logger.log(e)
+                }
             }
-        }
             try {
                 ani.dantotsu.settings.data.AutoBackupWorker.schedule(
                     this@App,
@@ -224,11 +235,14 @@ class App : Application(), GraphProvider<AppGraph> {
                 Logger.log("Failed to schedule auto backup: ${e.message}")
             }
         }
-        applicationScope.launch(Dispatchers.IO) {
-            delay(10000)
-            ani.dantotsu.others.AniskipCsvFallback.getInstance(this@App).syncIfNeeded()
+        if (FeatureFlags.ANIME_ENABLED) {
+            applicationScope.launch(Dispatchers.IO) {
+                delay(10000)
+                ani.dantotsu.others.AniskipCsvFallback.getInstance(this@App).syncIfNeeded()
+            }
         }
     }
+
     private fun setupNotificationChannels() {
         try {
             Notifications.createChannels(this)

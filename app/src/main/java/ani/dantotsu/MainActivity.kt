@@ -268,21 +268,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun mainTabCount(): Int =
+        if (!FeatureFlags.ANIME_ENABLED && MediaServiceType.current() != MediaServiceType.MANGABAKA) 2 else 3
+
+    private fun normalizeTabIndex(index: Int): Int {
+        val maxIndex = mainTabCount() - 1
+        val mapped = if (!FeatureFlags.ANIME_ENABLED &&
+            MediaServiceType.current() != MediaServiceType.MANGABAKA && index == 2
+        ) 0 else index
+        return mapped.coerceIn(0, maxIndex)
+    }
+
     private fun determineInitialTab(fragment: String?): Int {
         val shortcutTab = intent.getIntExtra("shortcut_tab", -1).takeIf { it != -1 }
             ?: intent.getStringExtra("shortcut_tab")?.toIntOrNull()
-        if (shortcutTab != null && shortcutTab in 0..2) return shortcutTab
+        if (shortcutTab != null && shortcutTab in 0..2) return normalizeTabIndex(shortcutTab)
         return if (intent.getBooleanExtra("goToHome", false)) {
             1
         } else if (fragment != null) {
             when (fragment) {
-                AnimeFragment::class.java.name -> 0
+                AnimeFragment::class.java.name -> if (FeatureFlags.ANIME_ENABLED) 0 else 1
                 HomeFragment::class.java.name -> 1
-                MangaFragment::class.java.name -> if (MediaServiceType.current() == MediaServiceType.MANGABAKA) 0 else 2
+                MangaFragment::class.java.name -> if (MediaServiceType.current() == MediaServiceType.MANGABAKA || !FeatureFlags.ANIME_ENABLED) 0 else 2
                 else -> 1
             }
         } else {
-            PrefManager.getVal(PrefName.DefaultStartUpTab)
+            normalizeTabIndex(PrefManager.getVal(PrefName.DefaultStartUpTab))
         }
     }
 
@@ -306,9 +317,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncNavbarTabs(navbar: BottomNavBar, selectIndex: Int) {
         val isMangaBaka = MediaServiceType.current() == MediaServiceType.MANGABAKA
-        if (navbar.tag == isMangaBaka && navbar.tabCount == 3) {
-            navbar.selectTabAt(selectIndex.coerceIn(0, 2), false)
-            binding.selectedTab = selectIndex.coerceIn(0, 2)
+        val tabs = mainTabs(isMangaBaka)
+        val safeIndex = selectIndex.coerceIn(0, tabs.lastIndex)
+        if (navbar.tag == isMangaBaka && navbar.tabCount == tabs.size) {
+            navbar.selectTabAt(safeIndex, false)
+            binding.selectedTab = safeIndex
             return
         }
         suppressTabSelection = true
@@ -316,13 +329,12 @@ class MainActivity : AppCompatActivity() {
             while (navbar.tabCount > 0) {
                 navbar.removeTabAt(0)
             }
-            val tabs = mainTabs(isMangaBaka)
             tabIds = tabs.map { it.second }
             navbar.addTabs(tabs.map { (tab, id) -> navbar.createTab(tab.icon, tab.label, id) })
             binding.tabs = tabs.map { it.first }
             navbar.tag = isMangaBaka
-            navbar.selectTabAt(selectIndex.coerceIn(0, 2), false)
-            binding.selectedTab = selectIndex.coerceIn(0, 2)
+            navbar.selectTabAt(safeIndex, false)
+            binding.selectedTab = safeIndex
         } finally {
             suppressTabSelection = false
         }
@@ -342,11 +354,18 @@ class MainActivity : AppCompatActivity() {
             RailTab(R.drawable.ic_round_menu_book_24, R.string.novel) to R.id.anime,
         )
     } else {
-        listOf(
-            RailTab(R.drawable.ic_round_movie_filter_24, R.string.anime) to R.id.anime,
-            RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
-            RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
-        )
+        if (FeatureFlags.ANIME_ENABLED) {
+            listOf(
+                RailTab(R.drawable.ic_round_movie_filter_24, R.string.anime) to R.id.anime,
+                RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
+                RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
+            )
+        } else {
+            listOf(
+                RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
+                RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
+            )
+        }
     }
 
     private fun setupBottomNavBar(fragment: String?) {
@@ -810,38 +829,61 @@ class MainActivity : AppCompatActivity() {
     private class ViewPagerAdapter(fragmentManager: FragmentManager, lifecycle: Lifecycle) :
         FragmentStateAdapter(fragmentManager, lifecycle) {
 
-        override fun getItemCount(): Int = 3
+        override fun getItemCount(): Int =
+            if (!FeatureFlags.ANIME_ENABLED && MediaServiceType.current() != MediaServiceType.MANGABAKA) 2 else 3
 
         override fun createFragment(position: Int): Fragment {
             val service = MediaServiceType.current()
-            when (position) {
-                0 -> return if (service == MediaServiceType.MANGABAKA) {
-                    MangaFragment.newInstance(isNovel = false)
-                } else {
-                    AnimeFragment()
+            return if (FeatureFlags.ANIME_ENABLED) {
+                when (position) {
+                    0 -> if (service == MediaServiceType.MANGABAKA) {
+                        MangaFragment.newInstance(isNovel = false)
+                    } else {
+                        AnimeFragment()
+                    }
+                    1 -> when (service) {
+                        MediaServiceType.MAL -> {
+                            val hasMalLogin = PrefManager.getVal(PrefName.MALUserName, null as String?).let { !it.isNullOrBlank() }
+                            if (hasMalLogin) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.MANGABAKA -> {
+                            if (ani.dantotsu.connections.mangabaka.MangaBaka.token != null) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.COMICK -> {
+                            if (ani.dantotsu.connections.comick.Comick.token != null) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.ANILIST -> {
+                            if (Anilist.token != null) HomeFragment() else LoginFragment()
+                        }
+                    }
+                    2 -> if (service == MediaServiceType.MANGABAKA) {
+                        MangaFragment.newInstance(isNovel = true)
+                    } else {
+                        MangaFragment.newInstance(isNovel = false)
+                    }
+                    else -> LoginFragment()
                 }
-                1 -> return when (service) {
-                    MediaServiceType.MAL -> {
-                        val hasMalLogin = PrefManager.getVal(PrefName.MALUserName, null as String?).let { !it.isNullOrBlank() }
-                        if (hasMalLogin) HomeFragment() else LoginFragment()
+            } else {
+                when (position) {
+                    0 -> MangaFragment.newInstance(isNovel = false)
+                    1 -> when (service) {
+                        MediaServiceType.MAL -> {
+                            val hasMalLogin = PrefManager.getVal(PrefName.MALUserName, null as String?).let { !it.isNullOrBlank() }
+                            if (hasMalLogin) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.MANGABAKA -> {
+                            if (ani.dantotsu.connections.mangabaka.MangaBaka.token != null) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.COMICK -> {
+                            if (ani.dantotsu.connections.comick.Comick.token != null) HomeFragment() else LoginFragment()
+                        }
+                        MediaServiceType.ANILIST -> {
+                            if (Anilist.token != null) HomeFragment() else LoginFragment()
+                        }
                     }
-                    MediaServiceType.MANGABAKA -> {
-                        if (ani.dantotsu.connections.mangabaka.MangaBaka.token != null) HomeFragment() else LoginFragment()
-                    }
-                    MediaServiceType.COMICK -> {
-                        if (ani.dantotsu.connections.comick.Comick.token != null) HomeFragment() else LoginFragment()
-                    }
-                    MediaServiceType.ANILIST -> {
-                        if (Anilist.token != null) HomeFragment() else LoginFragment()
-                    }
-                }
-                2 -> return if (service == MediaServiceType.MANGABAKA) {
-                    MangaFragment.newInstance(isNovel = true)
-                } else {
-                    MangaFragment.newInstance(isNovel = false)
+                    else -> MangaFragment.newInstance(isNovel = true)
                 }
             }
-            return LoginFragment()
         }
     }
 
@@ -884,9 +926,10 @@ class MainActivity : AppCompatActivity() {
             ?: extras.getString("shortcut_tab")?.toIntOrNull()
         if (shortcutTab != null && shortcutTab in 0..2) {
             targetIntent.removeExtra("shortcut_tab")
-            selectedOption = shortcutTab
-            binding.navbar.selectTabAt(shortcutTab)
-            binding.viewpager.setCurrentItem(shortcutTab, false)
+            val safeTab = normalizeTabIndex(shortcutTab)
+            selectedOption = safeTab
+            binding.navbar.selectTabAt(safeTab)
+            binding.viewpager.setCurrentItem(safeTab, false)
         }
     }
 

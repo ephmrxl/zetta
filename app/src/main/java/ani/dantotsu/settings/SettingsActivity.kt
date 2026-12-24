@@ -19,6 +19,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.BuildConfig
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.Mapper
 import ani.dantotsu.R
 import ani.dantotsu.client
@@ -236,8 +237,8 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             home("notifications", R.string.notifications, R.string.notifications_desc, R.drawable.ic_round_notifications_none_24,
                 SettingsNotificationActivity::class.java),
         )),
-        Section(R.string.settings_section_content, listOf(
-            home("anime", R.string.anime, R.string.anime_desc, R.drawable.ic_round_movie_filter_24, SettingsAnimeActivity::class.java),
+        Section(R.string.settings_section_content, listOfNotNull(
+            if (FeatureFlags.ANIME_ENABLED) home("anime", R.string.anime, R.string.anime_desc, R.drawable.ic_round_movie_filter_24, SettingsAnimeActivity::class.java) else null,
             home("manga", R.string.manga, R.string.manga_desc, R.drawable.ic_round_import_contacts_24, SettingsMangaActivity::class.java),
             home("extensions", R.string.extensions, R.string.extensions_desc, R.drawable.ic_extension, SettingsExtensionsActivity::class.java),
             home("torrent", R.string.torrent_settings, R.string.torrent_settings_desc, R.drawable.ic_round_dns_24, TorrentSettingsActivity::class.java),
