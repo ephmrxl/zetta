@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -38,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -57,13 +61,16 @@ import ani.dantotsu.connections.mapping.IdMapper
 import ani.dantotsu.media.CarouselLogoResolver
 import ani.dantotsu.media.GenreActivity
 import ani.dantotsu.media.Media
+import ani.dantotsu.media.MediaLargeCard
 import ani.dantotsu.media.MediaListDialogSmallFragment
 import ani.dantotsu.media.MediaListViewActivity
 import ani.dantotsu.media.SearchActivity
 import ani.dantotsu.media.stacks.StackRow
 import ani.dantotsu.media.stacks.StacksActivity
 import ani.dantotsu.media.stacks.openStack
+import ani.dantotsu.media.user.ListViewModel
 import ani.dantotsu.navBarHeight
+import ani.dantotsu.settings.DownloadQueueActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.ui.components.ZettaFilterChipItem
@@ -74,6 +81,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Main Library & Browse fragment (hosts both Manga and Novel modes when using MangaBaka).
+ *
+ * Implements `docs/referensi/03-nuvio-library.jpg`:
+ * - **Saved** pill: user's synced Manga/Novel library with status chips (All, Reading, Completed, On Hold, Plan to Read, Manga/Novel).
+ * - **Cloud** pill: discovery catalog (Ranked Trending, Stacks, Manga/Manhwa/Novel rows, Top Rated, Latest, infinite-paging grid).
+ * - Grid / List view toggle, Downloads queue shortcut, and strict `ANIME_ENABLED = false` compliance.
+ */
 class MangaFragment : Fragment() {
     private val isNovel: Boolean
         get() = arguments?.getBoolean(ARG_IS_NOVEL, false) ?: false
@@ -85,6 +100,18 @@ class MangaFragment : Fragment() {
         ]
     }
 
+    private val libraryModel: ListViewModel by lazy {
+        ViewModelProvider(requireActivity())[
+            if (isNovel) "library_vm_novel" else "library_vm_manga",
+            ListViewModel::class.java
+        ]
+    }
+
+    // Mode: true = Saved (user library), false = Cloud (catalog browse)
+    private var isSavedMode by mutableStateOf(true)
+    private var isGridView by mutableStateOf(true)
+
+    // Cloud (browse) state
     private val popularItems = mutableStateListOf<Media>()
     private var trendingItems by mutableStateOf<List<Media>>(emptyList())
     private var trendingMangaItems by mutableStateOf<List<Media>>(emptyList())
@@ -101,7 +128,13 @@ class MangaFragment : Fragment() {
     private var errorMessage by mutableStateOf<String?>(null)
     private var includeOnList by mutableStateOf(true)
     private var idMapperTick by mutableIntStateOf(0)
-    private var selectedFilterId by mutableStateOf("popular")
+    private var selectedCloudFilterId by mutableStateOf("popular")
+
+    // Saved (library) state
+    private var savedMap by mutableStateOf<Map<String, ArrayList<Media>>>(emptyMap())
+    private var savedLoading by mutableStateOf(true)
+    private var savedError by mutableStateOf<String?>(null)
+    private var selectedSavedFilterId by mutableStateOf("all")
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -112,7 +145,7 @@ class MangaFragment : Fragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 DantotsuTheme {
-                    MangaBrowseScreen()
+                    LibraryScreen()
                 }
             }
         }
@@ -126,6 +159,7 @@ class MangaFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         includeOnList = PrefManager.getVal(PrefName.PopularMangaList)
+        isGridView = PrefManager.getVal(PrefName.ListGrid)
 
         if (model.notSet) {
             model.notSet = false
@@ -148,6 +182,7 @@ class MangaFragment : Fragment() {
         val scope = viewLifecycleOwner.lifecycleScope
         val service = MediaServiceType.current()
 
+        // Cloud observers
         model.getTrending().observe(viewLifecycleOwner) { list ->
             if (list != null) {
                 trendingItems = list
@@ -187,16 +222,60 @@ class MangaFragment : Fragment() {
             }
         }
 
+        // Saved (Library) observer
+        libraryModel.getLists().observe(viewLifecycleOwner) { map ->
+            savedLoading = false
+            if (map != null) {
+                savedMap = map
+                savedError = null
+            }
+        }
+
         IdMapper.mangaLoadedLiveData.observe(viewLifecycleOwner) { loaded ->
             if (loaded == true) idMapperTick++
         }
 
         setupRefreshObserver()
+        loadSavedLibrary()
     }
 
     override fun onResume() {
         if (!model.loaded) Refresh.activity[this.hashCode()]?.postValue(true)
         super.onResume()
+    }
+
+    private fun loadSavedLibrary() {
+        val service = MediaServiceType.current()
+        val hasAccount = when (service) {
+            MediaServiceType.MANGABAKA -> MangaBaka.token != null
+            MediaServiceType.COMICK -> ani.dantotsu.connections.comick.Comick.token != null
+            MediaServiceType.MAL -> ani.dantotsu.connections.mal.MAL.token != null
+            MediaServiceType.ANILIST -> Anilist.token != null
+        }
+        if (!hasAccount) {
+            savedLoading = false
+            savedMap = emptyMap()
+            savedError = null
+            return
+        }
+        savedLoading = savedMap.isEmpty()
+        savedError = null
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                libraryModel.loadLists(
+                    anime = false,
+                    userId = Anilist.userid ?: 0,
+                    isNovel = if (service == MediaServiceType.MANGABAKA && isNovel) true else null,
+                )
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    savedLoading = false
+                    if (savedMap.isEmpty()) {
+                        savedError = "Could not load your saved library. Check your connection and retry."
+                    }
+                }
+            }
+        }
     }
 
     private fun setupRefreshObserver() {
@@ -217,6 +296,7 @@ class MangaFragment : Fragment() {
                         }
                     }
                     val pullRefresh = isRefreshing
+                    loadSavedLibrary()
                     val loadedOk = withContext(Dispatchers.IO) {
                         model.loadAll(
                             onList = includeOnList,
@@ -268,38 +348,69 @@ class MangaFragment : Fragment() {
         ContextCompat.startActivity(requireContext(), intent, null)
     }
 
+    private fun filterSavedItems(): List<Media> {
+        val all = savedMap.values.flatten().distinctBy { it.id }
+        return when (selectedSavedFilterId) {
+            "reading" -> (savedMap["Reading"].orEmpty() + savedMap["Repeating"].orEmpty() + savedMap["Rereading"].orEmpty()).distinctBy { it.id }
+            "completed" -> savedMap["Completed"].orEmpty().distinctBy { it.id }
+            "on_hold" -> (savedMap["Paused"].orEmpty() + savedMap["On Hold"].orEmpty()).distinctBy { it.id }
+            "planned" -> (savedMap["Planned"].orEmpty() + savedMap["Planning"].orEmpty() + savedMap["Considering"].orEmpty()).distinctBy { it.id }
+            "manga" -> all.filter { !it.format.equals("NOVEL", ignoreCase = true) }
+            "novel" -> all.filter { it.format.equals("NOVEL", ignoreCase = true) }
+            else -> all
+        }
+    }
+
     @Composable
-    private fun MangaBrowseScreen() {
+    private fun LibraryScreen() {
         val context = LocalContext.current
         val service = MediaServiceType.current()
         val showStacks = service == MediaServiceType.MANGABAKA && !isNovel
-        val gridState = rememberLazyGridState()
-        // Reading idMapperTick triggers recomposition when chapter counts resolve
+        val savedGridState = rememberLazyGridState()
+        val cloudGridState = rememberLazyGridState()
         idMapperTick
 
-        LaunchedEffect(showStacks) {
-            if (showStacks && stacks.isEmpty()) {
+        LaunchedEffect(showStacks, isSavedMode) {
+            if (!isSavedMode && showStacks && stacks.isEmpty()) {
                 stacks = withContext(Dispatchers.IO) {
                     runCatching { MangaBaka.stacks.browse().stacks }.getOrDefault(emptyList())
                 }
             }
         }
 
-        val filters = remember(selectedFilterId, includeOnList, isNovel) {
+        val savedFilters = remember(selectedSavedFilterId, isNovel) {
             buildList {
-                add(ZettaFilterChipItem("popular", "Popular", selectedFilterId == "popular"))
-                add(ZettaFilterChipItem("score", "Top Score", selectedFilterId == "score"))
-                add(ZettaFilterChipItem("releasing", "Releasing", selectedFilterId == "releasing"))
-                add(ZettaFilterChipItem("completed", "Completed", selectedFilterId == "completed"))
+                add(ZettaFilterChipItem("all", "All", selectedSavedFilterId == "all"))
+                add(ZettaFilterChipItem("reading", "Reading", selectedSavedFilterId == "reading"))
+                add(ZettaFilterChipItem("completed", "Completed", selectedSavedFilterId == "completed"))
+                add(ZettaFilterChipItem("on_hold", "On Hold", selectedSavedFilterId == "on_hold"))
+                add(ZettaFilterChipItem("planned", "Plan to Read", selectedSavedFilterId == "planned"))
+                if (!isNovel) {
+                    add(ZettaFilterChipItem("manga", "Manga", selectedSavedFilterId == "manga"))
+                    add(ZettaFilterChipItem("novel", "Novel", selectedSavedFilterId == "novel"))
+                }
+            }
+        }
+
+        val cloudFilters = remember(selectedCloudFilterId, includeOnList, isNovel) {
+            buildList {
+                add(ZettaFilterChipItem("popular", "Popular", selectedCloudFilterId == "popular"))
+                add(ZettaFilterChipItem("score", "Top Score", selectedCloudFilterId == "score"))
+                add(ZettaFilterChipItem("releasing", "Releasing", selectedCloudFilterId == "releasing"))
+                add(ZettaFilterChipItem("completed", "Completed", selectedCloudFilterId == "completed"))
                 if (!isNovel) {
                     add(ZettaFilterChipItem("on_list", if (includeOnList) "On List: On" else "On List: Off", includeOnList))
                 }
             }
         }
 
-        val displayedItems by remember(selectedFilterId, popularItems.size, idMapperTick) {
+        val savedItems by remember(savedMap, selectedSavedFilterId, idMapperTick) {
+            derivedStateOf { filterSavedItems() }
+        }
+
+        val cloudItems by remember(selectedCloudFilterId, popularItems.size, idMapperTick) {
             derivedStateOf {
-                when (selectedFilterId) {
+                when (selectedCloudFilterId) {
                     "releasing" -> popularItems.filter { zettaIsReleasing(it) }
                     "completed" -> popularItems.filter {
                         it.status.equals("FINISHED", ignoreCase = true) ||
@@ -310,162 +421,254 @@ class MangaFragment : Fragment() {
             }
         }
 
-        val screenTitle = stringResource(if (isNovel) R.string.novel else R.string.manga)
-        val gridSectionLabel = stringResource(if (isNovel) R.string.popular_novels else R.string.popular_manga)
+        val screenTitle = if (isNovel) stringResource(R.string.novel) else "Library"
+        val activeColumns = if (isGridView) 3 else 1
 
-        ZettaMediaGridScreen(
-            items = displayedItems,
-            title = screenTitle,
-            largeTitle = true,
-            gridState = gridState,
-            topBarActions = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xs),
+        val topBarActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xs),
+            ) {
+                ZettaIconCircleButton(
+                    iconRes = if (isGridView) R.drawable.ic_round_view_list_24 else R.drawable.ic_round_grid_view_24,
+                    contentDescription = "Toggle view",
                 ) {
-                    if (service == MediaServiceType.MANGABAKA) {
-                        ZettaIconCircleButton(R.drawable.ic_round_newspaper_24, stringResource(R.string.news)) {
-                            ani.dantotsu.media.mangabaka.MangaBakaNewsActivity.open(context)
-                        }
-                    } else if (service == MediaServiceType.COMICK) {
-                        ZettaIconCircleButton(R.drawable.ic_round_menu_book_24, stringResource(R.string.latest_chapters)) {
-                            ani.dantotsu.media.comick.ComickChaptersActivity.open(context)
-                        }
+                    isGridView = !isGridView
+                    PrefManager.setVal(PrefName.ListGrid, isGridView)
+                }
+                ZettaIconCircleButton(
+                    iconRes = R.drawable.ic_download_24,
+                    contentDescription = "Downloads",
+                ) {
+                    ContextCompat.startActivity(context, Intent(context, DownloadQueueActivity::class.java), null)
+                }
+                if (service == MediaServiceType.MANGABAKA) {
+                    ZettaIconCircleButton(R.drawable.ic_round_newspaper_24, stringResource(R.string.news)) {
+                        ani.dantotsu.media.mangabaka.MangaBakaNewsActivity.open(context)
                     }
-                    ZettaIconCircleButton(R.drawable.ic_round_search_24, stringResource(R.string.search)) {
+                } else if (service == MediaServiceType.COMICK) {
+                    ZettaIconCircleButton(R.drawable.ic_round_menu_book_24, stringResource(R.string.latest_chapters)) {
+                        ani.dantotsu.media.comick.ComickChaptersActivity.open(context)
+                    }
+                }
+            }
+        }
+
+        val modeToggle: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SavedCloudPill(label = "Saved", selected = isSavedMode) { isSavedMode = true }
+                SavedCloudPill(label = "Cloud", selected = !isSavedMode) { isSavedMode = false }
+            }
+        }
+
+        if (isSavedMode) {
+            ZettaMediaGridScreen(
+                items = savedItems,
+                title = screenTitle,
+                largeTitle = true,
+                columns = activeColumns,
+                gridState = savedGridState,
+                topBarActions = topBarActions,
+                filters = savedFilters,
+                onFilterClick = { chip -> selectedSavedFilterId = chip.id },
+                isLoading = savedLoading,
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    isRefreshing = true
+                    loadSavedLibrary()
+                    Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
+                },
+                errorMessage = savedError,
+                onRetry = { loadSavedLibrary() },
+                emptyMessage = if (selectedSavedFilterId == "all") {
+                    "No saved titles yet. Switch to Cloud to discover manga and novels."
+                } else {
+                    "No saved titles match this filter."
+                },
+                emptyActionLabel = if (selectedSavedFilterId == "all") "Browse Cloud" else "Show all",
+                onEmptyAction = {
+                    if (selectedSavedFilterId == "all") isSavedMode = false
+                    else selectedSavedFilterId = "all"
+                },
+                includeBottomNavPadding = true,
+                extraBottomInsetPx = navBarHeight,
+                headerContent = { modeToggle() },
+                onItemClick = { media -> openZettaMediaDetails(context, media) },
+                onItemLongClick = { media ->
+                    val fm = activity?.supportFragmentManager
+                    if (fm != null && !media.isSkeleton && fm.findFragmentByTag("list") == null) {
+                        MediaListDialogSmallFragment.newInstance(media).show(fm, "list")
+                    }
+                },
+                listItemContent = { media ->
+                    activity?.let { MediaLargeCard(media, it) }
+                },
+            )
+        } else {
+            ZettaMediaGridScreen(
+                items = cloudItems,
+                title = screenTitle,
+                largeTitle = true,
+                columns = activeColumns,
+                gridState = cloudGridState,
+                topBarActions = topBarActions,
+                filters = cloudFilters,
+                onFilterClick = { chip ->
+                    when (chip.id) {
+                        "on_list" -> {
+                            includeOnList = !includeOnList
+                            PrefManager.setVal(PrefName.PopularMangaList, includeOnList)
+                            reloadWithSort(if (selectedCloudFilterId == "score") Anilist.sortBy[0] else Anilist.sortBy[1])
+                        }
+                        "score" -> {
+                            selectedCloudFilterId = "score"
+                            reloadWithSort(Anilist.sortBy[0])
+                        }
+                        "popular" -> {
+                            selectedCloudFilterId = "popular"
+                            reloadWithSort(Anilist.sortBy[1])
+                        }
+                        else -> selectedCloudFilterId = chip.id
+                    }
+                },
+                isLoading = isInitialLoading,
+                isLoadingMore = isLoadingMore,
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    isRefreshing = true
+                    errorMessage = null
+                    Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
+                },
+                hasNextPage = hasNextPage && selectedCloudFilterId in listOf("popular", "score"),
+                onLoadMore = { loadMore() },
+                errorMessage = errorMessage,
+                onRetry = {
+                    isInitialLoading = true
+                    errorMessage = null
+                    Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
+                },
+                emptyMessage = if (isNovel) "No novels found." else "No manga found.",
+                emptyActionLabel = "Browse Genres",
+                onEmptyAction = {
+                    if (service == MediaServiceType.COMICK) {
+                        ani.dantotsu.media.comick.ComickBrowseActivity.open(context, "MANGA")
+                    } else {
                         ContextCompat.startActivity(
                             context,
-                            Intent(context, SearchActivity::class.java)
-                                .putExtra("type", "MANGA")
-                                .apply { if (isNovel) putExtra("format", "NOVEL") },
+                            Intent(context, GenreActivity::class.java).putExtra("type", "MANGA"),
                             null,
                         )
                     }
-                }
-            },
-            filters = filters,
-            onFilterClick = { chip ->
-                when (chip.id) {
-                    "on_list" -> {
-                        includeOnList = !includeOnList
-                        PrefManager.setVal(PrefName.PopularMangaList, includeOnList)
-                        reloadWithSort(if (selectedFilterId == "score") Anilist.sortBy[0] else Anilist.sortBy[1])
-                    }
-                    "score" -> {
-                        selectedFilterId = "score"
-                        reloadWithSort(Anilist.sortBy[0])
-                    }
-                    "popular" -> {
-                        selectedFilterId = "popular"
-                        reloadWithSort(Anilist.sortBy[1])
-                    }
-                    else -> selectedFilterId = chip.id
-                }
-            },
-            isLoading = isInitialLoading,
-            isLoadingMore = isLoadingMore,
-            isRefreshing = isRefreshing,
-            onRefresh = {
-                isRefreshing = true
-                errorMessage = null
-                Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
-            },
-            hasNextPage = hasNextPage && selectedFilterId in listOf("popular", "score"),
-            onLoadMore = { loadMore() },
-            errorMessage = errorMessage,
-            onRetry = {
-                isInitialLoading = true
-                errorMessage = null
-                Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
-            },
-            emptyMessage = if (isNovel) "No novels found." else "No manga found.",
-            emptyActionLabel = "Browse Genres",
-            onEmptyAction = {
-                if (service == MediaServiceType.COMICK) {
-                    ani.dantotsu.media.comick.ComickBrowseActivity.open(context, "MANGA")
-                } else {
-                    ContextCompat.startActivity(
-                        context,
-                        Intent(context, GenreActivity::class.java).putExtra("type", "MANGA"),
-                        null,
-                    )
-                }
-            },
-            includeBottomNavPadding = true,
-            extraBottomInsetPx = navBarHeight,
-            headerContent = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Lg),
-                ) {
-                    if (trendingItems.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            ZettaSectionHeader(
-                                title = "Trending",
-                                actionLabel = "See all",
-                                onAction = { openSeeAll(trendingItems, "Trending") },
-                                modifier = Modifier.padding(horizontal = 0.dp),
-                            )
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 0.dp),
-                                horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
-                            ) {
-                                itemsIndexed(
-                                    items = trendingItems,
-                                    key = { idx, item -> "manga_trending_${item.id}_$idx" },
-                                ) { idx, media ->
-                                    ZettaRankedTrendingCard(
-                                        rank = idx + 1,
-                                        media = media,
-                                        onClick = { openZettaMediaDetails(context, media) },
-                                    )
+                },
+                includeBottomNavPadding = true,
+                extraBottomInsetPx = navBarHeight,
+                headerContent = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Lg),
+                    ) {
+                        modeToggle()
+
+                        if (trendingItems.isNotEmpty()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                ZettaSectionHeader(
+                                    title = "Trending",
+                                    actionLabel = "See all",
+                                    onAction = { openSeeAll(trendingItems, "Trending") },
+                                    modifier = Modifier.padding(horizontal = 0.dp),
+                                )
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+                                ) {
+                                    itemsIndexed(
+                                        items = trendingItems,
+                                        key = { idx, item -> "manga_trending_${item.id}_$idx" },
+                                    ) { idx, media ->
+                                        ZettaRankedTrendingCard(
+                                            rank = idx + 1,
+                                            media = media,
+                                            onClick = { openZettaMediaDetails(context, media) },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (showStacks && stacks.isNotEmpty()) {
-                        StackRow(
-                            title = stringResource(R.string.stacks),
-                            stacks = stacks,
-                            onMore = { StacksActivity.open(context) },
-                        ) { openStack(context, it) }
-                    }
+                        if (showStacks && stacks.isNotEmpty()) {
+                            StackRow(
+                                title = stringResource(R.string.stacks),
+                                stacks = stacks,
+                                onMore = { StacksActivity.open(context) },
+                            ) { openStack(context, it) }
+                        }
 
-                    if (!isNovel && trendingMangaItems.isNotEmpty()) {
-                        BrowseHorizontalRow(stringResource(R.string.trending_manga), trendingMangaItems)
+                        if (!isNovel && trendingMangaItems.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_manga), trendingMangaItems)
+                        }
+                        if (!isNovel && trendingManhwaItems.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_manhwa), trendingManhwaItems)
+                        }
+                        if ((isNovel || service != MediaServiceType.MANGABAKA && service != MediaServiceType.COMICK) && trendingNovelItems.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_novel), trendingNovelItems)
+                        }
+                        if (topRatedItems.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.top_rated), topRatedItems)
+                        }
+                        if (latestItems.isNotEmpty()) {
+                            val latestTitle = stringResource(
+                                when {
+                                    isNovel || service == MediaServiceType.MANGABAKA -> R.string.latest_releases
+                                    service == MediaServiceType.COMICK -> R.string.most_followed
+                                    else -> R.string.most_favourite
+                                }
+                            )
+                            BrowseHorizontalRow(latestTitle, latestItems)
+                        }
                     }
-                    if (!isNovel && trendingManhwaItems.isNotEmpty()) {
-                        BrowseHorizontalRow(stringResource(R.string.trending_manhwa), trendingManhwaItems)
+                },
+                gridSectionTitle = stringResource(if (isNovel) R.string.popular_novels else R.string.popular_manga),
+                onItemClick = { media -> openZettaMediaDetails(context, media) },
+                onItemLongClick = { media ->
+                    val fm = activity?.supportFragmentManager
+                    if (fm != null && !media.isSkeleton && fm.findFragmentByTag("list") == null) {
+                        MediaListDialogSmallFragment.newInstance(media).show(fm, "list")
                     }
-                    if ((isNovel || service != MediaServiceType.MANGABAKA && service != MediaServiceType.COMICK) && trendingNovelItems.isNotEmpty()) {
-                        BrowseHorizontalRow(stringResource(R.string.trending_novel), trendingNovelItems)
-                    }
-                    if (topRatedItems.isNotEmpty()) {
-                        BrowseHorizontalRow(stringResource(R.string.top_rated), topRatedItems)
-                    }
-                    if (latestItems.isNotEmpty()) {
-                        val latestTitle = stringResource(
-                            when {
-                                isNovel || service == MediaServiceType.MANGABAKA -> R.string.latest_releases
-                                service == MediaServiceType.COMICK -> R.string.most_followed
-                                else -> R.string.most_favourite
-                            }
-                        )
-                        BrowseHorizontalRow(latestTitle, latestItems)
-                    }
-                }
-            },
-            gridSectionTitle = gridSectionLabel,
-            onItemClick = { media -> openZettaMediaDetails(context, media) },
-            onItemLongClick = { media ->
-                val fm = activity?.supportFragmentManager
-                if (fm != null && !media.isSkeleton && fm.findFragmentByTag("list") == null) {
-                    MediaListDialogSmallFragment.newInstance(media).show(fm, "list")
-                }
-            },
-        )
+                },
+                listItemContent = { media ->
+                    activity?.let { MediaLargeCard(media, it) }
+                },
+            )
+        }
+    }
+
+    @Composable
+    private fun SavedCloudPill(label: String, selected: Boolean, onClick: () -> Unit) {
+        val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+        val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        val border = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        Surface(
+            color = container,
+            shape = ZettaTokens.Shapes.Pill,
+            modifier = Modifier
+                .clip(ZettaTokens.Shapes.Pill)
+                .border(1.dp, border, ZettaTokens.Shapes.Pill)
+                .clickable(onClick = onClick),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                ),
+                color = content,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+            )
+        }
     }
 
     @Composable
