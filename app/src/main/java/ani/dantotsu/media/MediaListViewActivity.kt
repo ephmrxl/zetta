@@ -1,36 +1,22 @@
 package ani.dantotsu.media
 
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import ani.dantotsu.ui.components.uniqueKeys
-import ani.dantotsu.ui.theme.padding
 import android.os.Bundle
 import android.view.Window
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import ani.dantotsu.ui.components.ProgressSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,33 +25,35 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.hideSystemBarsExtendView
+import ani.dantotsu.home.openZettaMediaDetails
+import ani.dantotsu.home.zettaIsReleasing
 import ani.dantotsu.initActivity
 import ani.dantotsu.others.getSerialized
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.themes.ThemeManager
+import ani.dantotsu.ui.components.ZettaFilterChipItem
+import ani.dantotsu.ui.components.ZettaMediaGridScreen
+import ani.dantotsu.ui.design.ZettaTokens
 import ani.dantotsu.ui.theme.DantotsuTheme
-import ani.dantotsu.ui.theme.PoppinsFamily
 import ani.dantotsu.util.Logger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MediaListViewActivity : AppCompatActivity() {
-    private var title by mutableStateOf("")
+    private var baseTitle by mutableStateOf("")
     private var loadingMore by mutableStateOf(false)
+    private var hasNextPageState by mutableStateOf(true)
+    private var pageState by mutableIntStateOf(1)
+    private var errorMessage by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,40 +61,142 @@ class MediaListViewActivity : AppCompatActivity() {
         initActivity(this)
         configureSystemBars()
 
-        val screenWidth = resources.displayMetrics.run { widthPixels / density }
         val passed = passedMedia ?: intent.getSerialized("media") as? ArrayList<Media> ?: ArrayList()
         if (passedMedia != null) passedMedia = null
         val mediaList = mutableStateListOf<Media>().apply { addAll(passed) }
-        val baseTitle = intent.getStringExtra("title")
-        title = "$baseTitle (${mediaList.count()})"
+        baseTitle = intent.getStringExtra("title") ?: getString(R.string.recommended)
+        pageState = intent.getIntExtra("page", 1)
 
         setContent {
             DantotsuTheme {
-                var mode by remember { mutableStateOf(PrefManager.getCustomVal("mediaView", 0)) }
+                var mode by remember { mutableIntStateOf(PrefManager.getCustomVal("mediaView", 0)) }
+                var selectedFilter by remember { mutableStateOf("all") }
                 val gridState = rememberLazyGridState()
                 val paging = isRecommended() && !PrefManager.getVal<Boolean>(PrefName.RescueMode)
-                if (paging) PagingEffect(gridState, mediaList, baseTitle)
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    ViewModeHeader(mode) { mode = it; PrefManager.setCustomVal("mediaView", it) }
-                    Box(Modifier.weight(1f)) {
-                        val columns = if (mode == 1) 1 else (screenWidth / 120f).toInt().coerceAtLeast(1)
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(columns),
-                            state = gridState,
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
-                            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                        ) {
-                            val keys = mediaList.uniqueKeys { it.id }
-                            itemsIndexed(mediaList, key = { i, _ -> keys[i] }) { _, media ->
-                                if (mode == 1) MediaLargeCard(media, this@MediaListViewActivity)
-                                else MediaCompactCard(media, this@MediaListViewActivity)
+
+                val filters = remember(selectedFilter) {
+                    listOf(
+                        ZettaFilterChipItem("all", "All", selectedFilter == "all"),
+                        ZettaFilterChipItem("releasing", "Releasing", selectedFilter == "releasing"),
+                        ZettaFilterChipItem("completed", "Completed", selectedFilter == "completed"),
+                        ZettaFilterChipItem("score", "Top Score", selectedFilter == "score"),
+                        ZettaFilterChipItem("chapters", "Most Chapters", selectedFilter == "chapters"),
+                    )
+                }
+
+                val displayedItems by remember(selectedFilter) {
+                    derivedStateOf {
+                        when (selectedFilter) {
+                            "releasing" -> mediaList.filter { zettaIsReleasing(it) }
+                            "completed" -> mediaList.filter {
+                                it.status.equals("FINISHED", ignoreCase = true) ||
+                                    it.status.equals("COMPLETED", ignoreCase = true)
                             }
-                        }
-                        if (loadingMore) {
-                            ProgressSpinner(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+                            "score" -> mediaList.sortedByDescending {
+                                if (it.userScore != 0) it.userScore else it.meanScore ?: 0
+                            }
+                            "chapters" -> mediaList.sortedByDescending { it.manga?.totalChapters ?: 0 }
+                            else -> mediaList.toList()
                         }
                     }
                 }
+
+                if (paging) {
+                    PagingEffect(gridState, mediaList)
+                }
+
+                val onLoadMoreAction: (() -> Unit)? = if (paging) {
+                    {
+                        errorMessage = null
+                        hasNextPageState = true
+                    }
+                } else {
+                    null
+                }
+
+                val columns = if (mode == 1) 1 else 3
+                ZettaMediaGridScreen(
+                    items = displayedItems,
+                    title = baseTitle,
+                    subtitle = "${displayedItems.size} titles",
+                    largeTitle = false,
+                    onBack = { finish() },
+                    topBarActions = {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(ZettaTokens.Shapes.Pill)
+                                .clickable {
+                                    mode = 1
+                                    PrefManager.setCustomVal("mediaView", 1)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_round_view_list_24),
+                                contentDescription = "List view",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .alpha(if (mode == 1) 1f else 0.38f),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(ZettaTokens.Shapes.Pill)
+                                .clickable {
+                                    mode = 0
+                                    PrefManager.setCustomVal("mediaView", 0)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_round_grid_view_24),
+                                contentDescription = "Grid view",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .alpha(if (mode != 1) 1f else 0.38f),
+                            )
+                        }
+                    },
+                    columns = columns,
+                    gridState = gridState,
+                    filters = filters,
+                    onFilterClick = { chip -> selectedFilter = chip.id },
+                    isLoading = false,
+                    isLoadingMore = loadingMore,
+                    hasNextPage = paging && hasNextPageState && selectedFilter == "all",
+                    onLoadMore = if (paging && hasNextPageState && selectedFilter == "all") {
+                        onLoadMoreAction
+                    } else {
+                        null
+                    },
+                    errorMessage = errorMessage,
+                    onRetry = {
+                        errorMessage = null
+                        hasNextPageState = true
+                    },
+                    emptyMessage = if (selectedFilter == "all") {
+                        "No titles in this list yet."
+                    } else {
+                        "No titles match this filter."
+                    },
+                    emptyActionLabel = if (selectedFilter != "all") "Show all" else null,
+                    onEmptyAction = { selectedFilter = "all" },
+                    includeBottomNavPadding = false,
+                    onItemClick = { media -> openZettaMediaDetails(this@MediaListViewActivity, media) },
+                    onItemLongClick = { media ->
+                        if (!media.isSkeleton && supportFragmentManager.findFragmentByTag("list") == null) {
+                            MediaListDialogSmallFragment.newInstance(media)
+                                .show(supportFragmentManager, "list")
+                        }
+                    },
+                    listItemContent = { media ->
+                        MediaLargeCard(media, this@MediaListViewActivity)
+                    },
+                )
             }
         }
     }
@@ -124,52 +214,27 @@ class MediaListViewActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun PagingEffect(gridState: LazyGridState, mediaList: MutableList<Media>, baseTitle: String?) {
-        var page = remember { intent.getIntExtra("page", 1) }
-        var hasNextPage = remember { true }
-        LaunchedEffect(Unit) {
+    private fun PagingEffect(gridState: LazyGridState, mediaList: MutableList<Media>) {
+        LaunchedEffect(gridState) {
             snapshotFlow { !gridState.canScrollForward }.collect { atEnd ->
-                if (atEnd && hasNextPage && !loadingMore && mediaList.isNotEmpty()) {
+                if (atEnd && hasNextPageState && !loadingMore && mediaList.isNotEmpty()) {
                     loadingMore = true
-                    val (added, curPage, more) = withContext(Dispatchers.IO) {
-                        loadMoreRecommendations(page, mediaList.toList(), hasNextPage)
+                    val (added, curPage, more, error) = withContext(Dispatchers.IO) {
+                        loadMoreRecommendations(pageState, mediaList.toList(), hasNextPageState)
                     }
-                    page = curPage
-                    hasNextPage = more
+                    pageState = curPage
+                    hasNextPageState = more
+                    if (error != null) {
+                        errorMessage = error
+                    } else {
+                        errorMessage = null
+                    }
                     if (added.isNotEmpty()) {
                         mediaList.addAll(added)
-                        title = "${baseTitle ?: getString(R.string.recommended)} (${mediaList.size})"
                     }
                     loadingMore = false
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun ViewModeHeader(mode: Int, onMode: (Int) -> Unit) {
-        Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                title.toString(),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp),
-                modifier = Modifier.weight(1f).height(48.dp).padding(start = 24.dp).wrapContentHeight(Alignment.CenterVertically),
-            )
-            Icon(
-                painterResource(R.drawable.ic_round_view_list_24), null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.alpha(if (mode == 1) 1f else 0.33f).clickable { onMode(1) }.padding(MaterialTheme.padding.small),
-            )
-            Icon(
-                painterResource(R.drawable.ic_round_grid_view_24), null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.alpha(if (mode != 1) 1f else 0.33f).clickable { onMode(0) }.padding(MaterialTheme.padding.small).padding(end = 24.dp),
-            )
         }
     }
 
@@ -182,12 +247,13 @@ class MediaListViewActivity : AppCompatActivity() {
         startPage: Int,
         existing: List<Media>,
         hasNext: Boolean,
-    ): Triple<List<Media>, Int, Boolean> {
+    ): PagingResult {
         var page = startPage
         var hasNextPage = hasNext
         val added = arrayListOf<Media>()
         var attempts = 0
         var curPage = page
+        var error: String? = null
         while (added.isEmpty() && hasNextPage && attempts < 3) {
             attempts++
             curPage++
@@ -199,11 +265,19 @@ class MediaListViewActivity : AppCompatActivity() {
                 added.addAll(newMedia.filter { it.id !in ids })
             } catch (e: Exception) {
                 Logger.log("Failed to load more recommendations: ${e.message}")
+                error = "Failed to load more items. Tap Retry."
                 break
             }
         }
-        return Triple(added, page, hasNextPage)
+        return PagingResult(added, page, hasNextPage, error)
     }
+
+    private data class PagingResult(
+        val added: List<Media>,
+        val page: Int,
+        val hasNextPage: Boolean,
+        val error: String?,
+    )
 
     companion object {
         var passedMedia: ArrayList<Media>? = null

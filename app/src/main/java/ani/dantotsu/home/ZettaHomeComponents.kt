@@ -245,7 +245,7 @@ internal fun ZettaPosterCard(
 
     Column(
         modifier = modifier
-            .width(cardWidth)
+            .then(if (cardWidth != Dp.Unspecified) Modifier.width(cardWidth) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
