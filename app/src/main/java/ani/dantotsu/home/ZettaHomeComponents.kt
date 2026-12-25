@@ -934,6 +934,7 @@ private fun ZettaHeroTitle(media: Media) {
     val wantsLogo = remember { PrefManager.getVal<Boolean>(PrefName.CarouselClearLogo) }
     LaunchedEffect(media.id) {
         if (wantsLogo && logo == null) {
+            delay(350L)
             logo = runCatching { CarouselLogoResolver.resolve(media) }.getOrNull()
         }
     }

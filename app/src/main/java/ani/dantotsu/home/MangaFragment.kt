@@ -79,9 +79,11 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.ui.components.ZettaFilterChipItem
 import ani.dantotsu.ui.components.ZettaMediaGridScreen
+import ani.dantotsu.ui.components.matchesZettaSearchFilter
 import ani.dantotsu.ui.design.ZettaTokens
 import ani.dantotsu.ui.theme.DantotsuTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -133,6 +135,7 @@ class MangaFragment : Fragment() {
     private var includeOnList by mutableStateOf(true)
     private var idMapperTick by mutableIntStateOf(0)
     private var selectedCloudFilterId by mutableStateOf("popular")
+    private var selectedCloudFormatId by mutableStateOf("all")
 
     // Saved (library) state
     private var savedMap by mutableStateOf<Map<String, ArrayList<Media>>>(emptyMap())
@@ -196,7 +199,10 @@ class MangaFragment : Fragment() {
             if (list != null) {
                 trendingItems = list
                 if (PrefManager.getVal(PrefName.CarouselClearLogo)) {
-                    scope.launch(Dispatchers.IO) { CarouselLogoResolver.preload(list) }
+                    scope.launch(Dispatchers.IO) {
+                        delay(500L)
+                        CarouselLogoResolver.preload(list)
+                    }
                 }
             }
         }
@@ -328,16 +334,25 @@ class MangaFragment : Fragment() {
         }
     }
 
-    private fun reloadWithSort(sortBy: String) {
+    private fun reloadWithSort(sortBy: String, formatId: String = selectedCloudFormatId) {
         isInitialLoading = true
         errorMessage = null
         popularItems.clear()
         model.aniMangaSearchResults.results.clear()
+        val effectiveFormatId = if (isNovel) "novel" else formatId
+        val reqType = if (effectiveFormatId == "novel") "NOVEL" else "MANGA"
+        val reqCountry = when (effectiveFormatId) {
+            "manga" -> "JP"
+            "manhwa" -> "KR"
+            "manhua" -> "CN"
+            else -> null
+        }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             model.loadPopular(
-                type = if (isNovel) "NOVEL" else "MANGA",
+                type = reqType,
                 sort = sortBy,
                 onList = includeOnList,
+                countryOfOrigin = reqCountry,
             )
         }
     }
@@ -369,8 +384,7 @@ class MangaFragment : Fragment() {
             "completed" -> savedMap["Completed"].orEmpty().distinctBy { it.id }
             "on_hold" -> (savedMap["Paused"].orEmpty() + savedMap["On Hold"].orEmpty()).distinctBy { it.id }
             "planned" -> (savedMap["Planned"].orEmpty() + savedMap["Planning"].orEmpty() + savedMap["Considering"].orEmpty()).distinctBy { it.id }
-            "manga" -> all.filter { !it.format.equals("NOVEL", ignoreCase = true) }
-            "novel" -> all.filter { it.format.equals("NOVEL", ignoreCase = true) }
+            "manga", "manhwa", "manhua", "novel" -> all.filter { it.matchesZettaSearchFilter(selectedSavedFilterId) }
             else -> all
         }
     }
@@ -401,6 +415,8 @@ class MangaFragment : Fragment() {
                 add(ZettaFilterChipItem("planned", "Plan to Read", selectedSavedFilterId == "planned"))
                 if (!isNovel) {
                     add(ZettaFilterChipItem("manga", "Manga", selectedSavedFilterId == "manga"))
+                    add(ZettaFilterChipItem("manhwa", "Manhwa", selectedSavedFilterId == "manhwa"))
+                    add(ZettaFilterChipItem("manhua", "Manhua", selectedSavedFilterId == "manhua"))
                     add(ZettaFilterChipItem("novel", "Novel", selectedSavedFilterId == "novel"))
                 }
                 customCategories.keys.forEach { name ->
@@ -410,13 +426,17 @@ class MangaFragment : Fragment() {
             }
         }
 
-        val cloudFilters = remember(selectedCloudFilterId, includeOnList, isNovel) {
+        val cloudFilters = remember(selectedCloudFilterId, selectedCloudFormatId, includeOnList, isNovel) {
             buildList {
                 add(ZettaFilterChipItem("popular", "Popular", selectedCloudFilterId == "popular"))
                 add(ZettaFilterChipItem("score", "Top Score", selectedCloudFilterId == "score"))
                 add(ZettaFilterChipItem("releasing", "Releasing", selectedCloudFilterId == "releasing"))
                 add(ZettaFilterChipItem("completed", "Completed", selectedCloudFilterId == "completed"))
                 if (!isNovel) {
+                    add(ZettaFilterChipItem("manga", "Manga", selectedCloudFormatId == "manga"))
+                    add(ZettaFilterChipItem("manhwa", "Manhwa", selectedCloudFormatId == "manhwa"))
+                    add(ZettaFilterChipItem("manhua", "Manhua", selectedCloudFormatId == "manhua"))
+                    add(ZettaFilterChipItem("novel", "Novel", selectedCloudFormatId == "novel"))
                     add(ZettaFilterChipItem("on_list", if (includeOnList) "On List: On" else "On List: Off", includeOnList))
                 }
             }
@@ -426,9 +446,9 @@ class MangaFragment : Fragment() {
             derivedStateOf { filterSavedItems() }
         }
 
-        val cloudItems by remember(selectedCloudFilterId, popularItems.size, idMapperTick) {
+        val cloudItems by remember(selectedCloudFilterId, selectedCloudFormatId, popularItems.size, idMapperTick) {
             derivedStateOf {
-                when (selectedCloudFilterId) {
+                val base = when (selectedCloudFilterId) {
                     "releasing" -> popularItems.filter { zettaIsReleasing(it) }
                     "completed" -> popularItems.filter {
                         it.status.equals("FINISHED", ignoreCase = true) ||
@@ -436,6 +456,9 @@ class MangaFragment : Fragment() {
                     }
                     else -> popularItems.toList()
                 }
+                if (isNovel) base.filter { it.matchesZettaSearchFilter("novel") }
+                else if (selectedCloudFormatId == "all") base
+                else base.filter { it.matchesZettaSearchFilter(selectedCloudFormatId) }
             }
         }
 
@@ -576,6 +599,13 @@ class MangaFragment : Fragment() {
                         "popular" -> {
                             selectedCloudFilterId = "popular"
                             reloadWithSort(Anilist.sortBy[1])
+                        }
+                        "manga", "manhwa", "manhua", "novel" -> {
+                            selectedCloudFormatId = if (selectedCloudFormatId == chip.id) "all" else chip.id
+                            reloadWithSort(
+                                sortBy = if (selectedCloudFilterId == "score") Anilist.sortBy[0] else Anilist.sortBy[1],
+                                formatId = selectedCloudFormatId,
+                            )
                         }
                         else -> selectedCloudFilterId = chip.id
                     }

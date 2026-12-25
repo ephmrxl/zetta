@@ -4,6 +4,7 @@ import ani.dantotsu.client
 import ani.dantotsu.connections.MediaServiceType
 import ani.dantotsu.connections.ServiceWrites
 import ani.dantotsu.connections.mapping.IdMapper
+import ani.dantotsu.currContext
 import ani.dantotsu.connections.anilist.AniMangaSearchResults
 import ani.dantotsu.connections.anilist.api.FuzzyDate
 import ani.dantotsu.connections.anilist.api.MediaExternalLink
@@ -14,6 +15,8 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.tryWithSuspend
 import ani.dantotsu.util.Logger
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,7 +27,10 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 class MangaBakaQueries {
@@ -53,12 +59,46 @@ class MangaBakaQueries {
         return res
     }
 
+    private val publicGetSemaphore = Semaphore(4)
+
+    private data class CachedFeed(
+        val results: AniMangaSearchResults,
+        val cachedAtMs: Long,
+    )
+
+    private val feedMemCache = ConcurrentHashMap<String, CachedFeed>()
+
+    private fun feedCacheFile(key: String): File? {
+        val ctx = currContext() ?: return null
+        val dir = File(ctx.cacheDir, "mangabaka_feeds").apply { if (!exists()) mkdirs() }
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        return File(dir, "$hash.json")
+    }
+
+    private fun readDiskFeedCache(key: String): Pair<String, Long>? = runCatching {
+        val file = feedCacheFile(key) ?: return null
+        if (!file.exists()) return null
+        file.readText() to file.lastModified()
+    }.getOrNull()
+
+    private fun writeDiskFeedCache(key: String, rawJson: String) {
+        runCatching {
+            val file = feedCacheFile(key) ?: return
+            file.writeText(rawJson)
+        }
+    }
+
     /**
      * A request without the user's token. MangaBaka's CDN caches only signed-out requests, and a
      * cached answer doesn't count against the rate limit, so public catalog reads go this way.
      */
     internal suspend fun publicGet(url: String): com.lagradost.nicehttp.NiceResponse =
-        retryLimited { client.get(url) }
+        publicGetSemaphore.withPermit {
+            retryLimited { client.get(url) }
+        }
 
     /**
      * Runs [request] again when MangaBaka answers 429, after the `Retry-After` it gives (capped).
@@ -240,10 +280,12 @@ class MangaBakaQueries {
         status: String? = null,
         includeAdult: Boolean = PrefManager.getVal(PrefName.AdultOnly),
         filter: AniMangaSearchResults? = null,
+        forceRefresh: Boolean = false,
     ): AniMangaSearchResults {
-        val list = arrayListOf<Media>()
+        val isCacheable = query.isNullOrBlank() && filter == null && page == 1
+        var list = arrayListOf<Media>()
         var hasNext = false
-        tryWithSuspend {
+        val cachedHit: AniMangaSearchResults? = tryWithSuspend<AniMangaSearchResults> {
             val params = mutableListOf(
                 "limit=$limit",
                 "page=$page",
@@ -268,24 +310,67 @@ class MangaBakaQueries {
             }
 
             val url = "${MangaBaka.apiHost}/series/search?${params.joinToString("&")}"
+            val now = System.currentTimeMillis()
+            if (isCacheable && !forceRefresh) {
+                feedMemCache[url]?.let { cached ->
+                    if (now - cached.cachedAtMs < FEED_TTL_MS && cached.results.results.isNotEmpty()) {
+                        return@tryWithSuspend cached.results.copy(results = ArrayList(cached.results.results))
+                    }
+                }
+                readDiskFeedCache(url)?.let { (rawJson, modifiedMs) ->
+                    if (now - modifiedMs < FEED_TTL_MS) {
+                        val parsed = parseSearchJson(rawJson, limit, includeAdult)
+                        if (parsed != null && parsed.first.isNotEmpty()) {
+                            val cachedResult = AniMangaSearchResults(
+                                type = "MANGA",
+                                isAdult = includeAdult,
+                                search = null,
+                                page = 1,
+                                perPage = limit,
+                                results = parsed.first,
+                                hasNextPage = parsed.second,
+                            )
+                            feedMemCache[url] = CachedFeed(cachedResult, modifiedMs)
+                            return@tryWithSuspend cachedResult.copy(results = ArrayList(parsed.first))
+                        }
+                    }
+                }
+            }
+
             // The catalog search needs no login; signed out, the CDN can answer it.
             val res = publicGet(url)
-            if (res.code !in 200..299) return@tryWithSuspend
-            val root = runCatching { Json.parseToJsonElement(res.text) as? JsonObject }.getOrNull()
-                ?: return@tryWithSuspend
-            val arr = root["data"] as? JsonArray ?: root["results"] as? JsonArray ?: return@tryWithSuspend
-            val seen = mutableSetOf<Long>()
-            for (elem in arr) {
-                val obj = elem as? JsonObject ?: continue
-                val mbId = obj["id"]?.jsonPrimitive?.longOrNull ?: continue
-                if (!seen.add(mbId)) continue
-                val media = mapSeriesObject(mbId, obj)
-                if (!includeAdult && media.isAdult) continue
-                list.add(media)
+            if (res.code !in 200..299) {
+                // Fall back to stale disk cache on transient network errors/429
+                if (isCacheable) {
+                    readDiskFeedCache(url)?.let { (rawJson, _) ->
+                        val parsed = parseSearchJson(rawJson, limit, includeAdult)
+                        if (parsed != null && parsed.first.isNotEmpty()) {
+                            list = parsed.first
+                            hasNext = parsed.second
+                        }
+                    }
+                }
+                return@tryWithSuspend null
             }
-            val nextUrl = (root["pagination"] as? JsonObject)?.get("next")?.jsonPrimitive?.contentOrNull()
-            hasNext = !nextUrl.isNullOrBlank() || list.size >= limit
+            val parsed = parseSearchJson(res.text, limit, includeAdult) ?: return@tryWithSuspend null
+            list = parsed.first
+            hasNext = parsed.second
+            if (isCacheable && list.isNotEmpty()) {
+                val toCache = AniMangaSearchResults(
+                    type = "MANGA",
+                    isAdult = includeAdult,
+                    search = null,
+                    page = 1,
+                    perPage = limit,
+                    results = ArrayList(list),
+                    hasNextPage = hasNext,
+                )
+                feedMemCache[url] = CachedFeed(toCache, System.currentTimeMillis())
+                writeDiskFeedCache(url, res.text)
+            }
+            null
         }
+        if (cachedHit != null) return cachedHit
         return AniMangaSearchResults(
             type = "MANGA",
             isAdult = includeAdult,
@@ -297,26 +382,48 @@ class MangaBakaQueries {
         )
     }
 
-    suspend fun getTrending(): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 12, sortBy = "popularity_asc", status = "releasing", type = "manga,manhwa,manhua").results)
+    private suspend fun parseSearchJson(
+        rawText: String,
+        limit: Int,
+        includeAdult: Boolean,
+    ): Pair<ArrayList<Media>, Boolean>? {
+        val root = runCatching { Json.parseToJsonElement(rawText) as? JsonObject }.getOrNull() ?: return null
+        val arr = root["data"] as? JsonArray ?: root["results"] as? JsonArray ?: return null
+        val list = arrayListOf<Media>()
+        val seen = mutableSetOf<Long>()
+        for (elem in arr) {
+            val obj = elem as? JsonObject ?: continue
+            val mbId = obj["id"]?.jsonPrimitive?.longOrNull ?: continue
+            if (!seen.add(mbId)) continue
+            val media = mapSeriesObject(mbId, obj)
+            if (!includeAdult && media.isAdult) continue
+            list.add(media)
+        }
+        val nextUrl = (root["pagination"] as? JsonObject)?.get("next")?.jsonPrimitive?.contentOrNull()
+        val hasNext = !nextUrl.isNullOrBlank() || list.size >= limit
+        return list to hasNext
+    }
 
-    suspend fun getTrendingNovels(): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 12, sortBy = "popularity_asc", status = "releasing", type = "novel").results)
+    suspend fun getTrending(forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 12, sortBy = "popularity_asc", status = "releasing", type = "manga,manhwa,manhua", forceRefresh = forceRefresh).results)
 
-    suspend fun getPopularManga(): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "manga").results)
+    suspend fun getTrendingNovels(forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 12, sortBy = "popularity_asc", status = "releasing", type = "novel", forceRefresh = forceRefresh).results)
 
-    suspend fun getPopularManhwa(): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "manhwa").results)
+    suspend fun getPopularManga(forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "manga", forceRefresh = forceRefresh).results)
 
-    suspend fun getPopularNovels(): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "novel").results)
+    suspend fun getPopularManhwa(forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "manhwa", forceRefresh = forceRefresh).results)
 
-    suspend fun getTopRated(type: String = "manga,manhwa,manhua"): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 15, sortBy = "score_desc", type = type).results)
+    suspend fun getPopularNovels(forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 15, sortBy = "popularity_asc", type = "novel", forceRefresh = forceRefresh).results)
 
-    suspend fun getLatestReleases(type: String = "manga,manhwa,manhua"): ArrayList<Media> =
-        ArrayList(searchSeries(limit = 15, sortBy = "latest", type = type).results)
+    suspend fun getTopRated(type: String = "manga,manhwa,manhua", forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 15, sortBy = "score_desc", type = type, forceRefresh = forceRefresh).results)
+
+    suspend fun getLatestReleases(type: String = "manga,manhwa,manhua", forceRefresh: Boolean = false): ArrayList<Media> =
+        ArrayList(searchSeries(limit = 15, sortBy = "latest", type = type, forceRefresh = forceRefresh).results)
 
 
     /**
@@ -420,7 +527,7 @@ class MangaBakaQueries {
         }
     }
 
-    private suspend fun mapSeriesObject(mbId: Long, obj: JsonObject): Media {
+    private suspend fun mapSeriesObject(mbId: Long, obj: JsonObject, resolveMapperNow: Boolean = false): Media {
         val titles = obj["titles"] as? JsonArray
         val primaryTitle = extractPrimaryTitle(titles)
             ?: obj["romanized_title"]?.jsonPrimitive?.contentOrNull()
@@ -448,7 +555,11 @@ class MangaBakaQueries {
         val sourceAlId = (sourceObj?.get("anilist") as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull
         val sourceMalId = (sourceObj?.get("my_anime_list") as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull
         val resolvedAlId = sourceAlId ?: runCatching {
-            IdMapper.getAnilistIdFromMangaBaka(mbId.toInt())
+            if (resolveMapperNow) {
+                IdMapper.getAnilistIdFromMangaBaka(mbId.toInt())
+            } else {
+                IdMapper.getCachedAnilistIdFromMangaBaka(mbId.toInt())
+            }
         }.getOrNull()
 
         val canonicalUrl = obj["canonical_url"]?.jsonPrimitive?.contentOrNull()
@@ -739,7 +850,7 @@ class MangaBakaQueries {
             val res = getWithRefresh("${MangaBaka.apiHost}/series/$mbId", fallbackPublic = true)
             val data = if (res.code in 200..299) parseJsonObject(res.text)?.get("data") as? JsonObject else null
             if (data != null) {
-                val mapped = mapSeriesObject(mbId, data)
+                val mapped = mapSeriesObject(mbId, data, resolveMapperNow = true)
                 target = target.copy(
                     name = mapped.name ?: target.name,
                     nameRomaji = mapped.nameRomaji.ifBlank { target.nameRomaji },
@@ -948,6 +1059,7 @@ class MangaBakaQueries {
     }
 
     companion object {
+        private const val FEED_TTL_MS = 12L * 60 * 1000L // 12 minutes
         private val ADULT_RATINGS = setOf("erotica", "pornographic")
 
         /** MangaBaka titles use the negated series id, so they never reach AniList calls. */

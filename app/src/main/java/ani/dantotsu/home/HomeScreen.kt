@@ -560,7 +560,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                     bottom = ZettaTokens.Spacing.NavBarHeight +
                         ZettaTokens.Spacing.NavBarBottomPadding * 2 +
                         navBarBottom +
-                        52.dp +
+                        56.dp +
                         ZettaTokens.Spacing.Xl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
@@ -760,7 +760,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 actions = { ZettaHomeTopActions(state) },
             )
 
-            // Floating category pill bar (Manga | Manhwa | Novel) just above ZettaBottomNavBar
+            // Floating category pill bar (Manga | Manhwa | Novel) cleanly above ZettaBottomNavBar
             ZettaFloatingCategoryBar(
                 selected = selectedCategory,
                 onSelect = { selectedCategory = it },
@@ -769,9 +769,9 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                     .zIndex(3f)
                     .padding(
                         bottom = ZettaTokens.Spacing.NavBarHeight +
-                            ZettaTokens.Spacing.NavBarBottomPadding +
+                            ZettaTokens.Spacing.NavBarBottomPadding * 2 +
                             navBarBottom +
-                            6.dp,
+                            ZettaTokens.Spacing.Xs,
                     ),
             )
         }

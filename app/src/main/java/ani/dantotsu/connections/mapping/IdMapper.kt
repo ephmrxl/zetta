@@ -631,6 +631,12 @@ object IdMapper {
     }
 
     /**
+     * Non-blocking cache-only lookup from MangaBaka ID to AniList ID.
+     * Never triggers downloading or parsing the offline dump.
+     */
+    fun getCachedAnilistIdFromMangaBaka(mbId: Int): Int? = mbToAnilist[mbId]
+
+    /**
      * Map AniList ID to Anime-Planet slug.
      */
     suspend fun getAnimePlanetId(anilistId: Int, isAnime: Boolean, context: Context? = currContext()): String? {
