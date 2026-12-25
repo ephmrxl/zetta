@@ -72,6 +72,7 @@ import ani.dantotsu.R
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaAdaptor
 import ani.dantotsu.media.MediaListDialogSmallFragment
+import ani.dantotsu.notifications.subscription.SubscriptionStore
 import ani.dantotsu.others.SkeletonView
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -499,25 +500,52 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
         recommendedRow?.media.orEmpty().filter { it.matchesZettaCategory(selectedCategory) }
     }
 
-    // Hero Carousel: strictly Library items (Continue Reading, Planned, Favorites) for the selected category,
-    // sorted by most recently updated (stable order preserves Continue Reading first when timestamps are absent).
-    // Falls back smoothly to the selected category's Trending list when the user has no Library items yet.
-    val libraryHeroItems = remember(
+    // Hero Carousel: strictly Library items (Continue Reading, Favorites, Planned) for the selected category.
+    // Prioritizes items with actual new chapter releases:
+    //   1. Cached chapter-update notifications (sorted by latest detected release timestamp)
+    //   2. Items appearing in MangaBaka's latest-releases feed for this category
+    //   3. Items where available chapters exceed userProgress (totalChapters > userProgress)
+    // Falls back smoothly to Library items sorted by latest metadata/user timestamp,
+    // and to filteredTrending only when the Library is empty for the selected category.
+    val recentCategoryRow = when (selectedCategory) {
+        ZettaMediaCategory.MANGA -> state.recentlyUpdatedMangaRow
+        ZettaMediaCategory.MANHWA -> state.recentlyUpdatedManhwaRow
+        ZettaMediaCategory.NOVEL -> state.recentlyUpdatedNovelRow
+    }
+    val (libraryHeroItems, heroNewChapterBadges) = remember(
         continueReadingRow?.media,
         continueTick,
         plannedMangaRow?.media,
         plannedMangaRow?.mediaTick,
         favMangaRow?.media,
         favMangaRow?.mediaTick,
+        recentCategoryRow.media,
+        recentCategoryRow.mediaTick,
         selectedCategory,
         allowAdult,
     ) {
+        val notificationTimes = runCatching {
+            PrefManager.getNullableVal<List<SubscriptionStore>>(
+                PrefName.SubscriptionNotificationStore,
+                null,
+            )
+        }.getOrNull()
+            .orEmpty()
+            .groupBy { it.mediaId }
+            .mapValues { (_, list) -> list.maxOfOrNull { it.time } ?: 0L }
+
+        val recentRankById = recentCategoryRow.media.orEmpty()
+            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+            .mapIndexed { idx, media -> media.id to idx }
+            .toMap()
+
         val combined = buildList {
             addAll(continueReadingRow?.media.orEmpty())
             addAll(favMangaRow?.media.orEmpty())
             addAll(plannedMangaRow?.media.orEmpty())
         }
-        combined
+
+        val entries = combined
             .filter {
                 !it.isSkeleton &&
                     (FeatureFlags.ANIME_ENABLED || it.manga != null) &&
@@ -525,8 +553,56 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                     it.matchesZettaCategory(selectedCategory)
             }
             .distinctBy { it.id }
-            .sortedByDescending { it.userUpdatedAt ?: 0L }
-            .take(8)
+            .map { media ->
+                val notificationTime = notificationTimes[media.id] ?: 0L
+                val hasNotification = notificationTime > 0L
+                val recentRank = recentRankById[media.id] ?: Int.MAX_VALUE
+                val isRecentlyReleased = recentRank != Int.MAX_VALUE
+                val totalChapters = zettaTotalChapters(media)
+                val userProgress = (media.userProgress ?: 0).coerceAtLeast(0)
+                val newChaptersCount = if (totalChapters != null && totalChapters > userProgress) {
+                    totalChapters - userProgress
+                } else {
+                    0
+                }
+                val hasUnreadNew = newChaptersCount > 0 && (userProgress > 0 || hasNotification || isRecentlyReleased)
+                val hasNewChapter = hasNotification || hasUnreadNew || isRecentlyReleased
+                val badgeLabel = when {
+                    newChaptersCount == 1 && totalChapters != null && (userProgress > 0 || hasNotification) ->
+                        "Ch. $totalChapters available"
+                    newChaptersCount > 1 && (userProgress > 0 || hasNotification) ->
+                        "$newChaptersCount new"
+                    hasNotification || isRecentlyReleased ->
+                        "NEW CH"
+                    else -> null
+                }
+                Triple(
+                    media,
+                    longArrayOf(
+                        if (hasNewChapter) 1L else 0L,
+                        notificationTime,
+                        -recentRank.toLong(),
+                        if (hasNewChapter && userProgress > 0 && newChaptersCount > 0) 1L else 0L,
+                        media.userUpdatedAt ?: 0L,
+                    ),
+                    badgeLabel,
+                )
+            }
+
+        val sorted = entries.sortedWith(
+            compareByDescending<Triple<Media, LongArray, String?>> { it.second[0] }
+                .thenByDescending { it.second[1] }
+                .thenByDescending { it.second[2] }
+                .thenByDescending { it.second[3] }
+                .thenByDescending { it.second[4] },
+        ).take(8)
+
+        val badges = buildMap {
+            for ((media, _, badge) in sorted) {
+                if (badge != null) put(media.id, badge)
+            }
+        }
+        sorted.map { it.first } to badges
     }
 
     val heroItems = remember(libraryHeroItems, filteredTrending, allowAdult) {
@@ -582,6 +658,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                         ZettaHeroCarousel(
                             items = heroItems,
                             topInset = topBarHeight,
+                            newChapterBadges = if (libraryHeroItems.isNotEmpty()) heroNewChapterBadges else emptyMap(),
                             onItemClick = { media -> openZettaMediaDetails(context, media) },
                         )
                     }

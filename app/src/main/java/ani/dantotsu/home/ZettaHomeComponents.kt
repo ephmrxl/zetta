@@ -682,6 +682,7 @@ internal fun ZettaHeroCarousel(
     topInset: Dp,
     onItemClick: (Media) -> Unit,
     modifier: Modifier = Modifier,
+    newChapterBadges: Map<Int, String> = emptyMap(),
 ) {
     if (items.isEmpty()) return
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size })
@@ -704,6 +705,7 @@ internal fun ZettaHeroCarousel(
             ZettaHeroSlide(
                 media = media,
                 topInset = topInset,
+                badgeLabel = newChapterBadges[media.id],
                 onClick = { onItemClick(media) },
             )
         }
@@ -738,6 +740,7 @@ internal fun ZettaHeroCarousel(
 private fun ZettaHeroSlide(
     media: Media,
     topInset: Dp,
+    badgeLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val bgColor = MaterialTheme.colorScheme.background
@@ -878,21 +881,47 @@ private fun ZettaHeroSlide(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (statusText != null) {
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.1.sp,
-                                fontSize = 11.sp,
-                            ),
-                            color = if (releasing) {
-                                ZettaTokens.Colors.StatusReleasing
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            maxLines = 1,
-                        )
+                    if (statusText != null || !badgeLabel.isNullOrBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (statusText != null) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.1.sp,
+                                        fontSize = 11.sp,
+                                    ),
+                                    color = if (releasing) {
+                                        ZettaTokens.Colors.StatusReleasing
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                            if (!badgeLabel.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(ZettaTokens.Colors.StatusReleasing.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            letterSpacing = 0.4.sp,
+                                        ),
+                                        color = ZettaTokens.Colors.StatusReleasing,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
