@@ -359,7 +359,31 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
             media.cover ?: "",
             "#222222"
         )
-        binding.mediaStatus.text = media.status ?: ""
+        binding.mediaStatus.text = media.status?.replace('_', ' ') ?: ""
+        updateZettaHeaderBadges()
+    }
+
+    private fun updateZettaHeaderBadges() {
+        val statusUpper = media.status?.uppercase(java.util.Locale.US) ?: ""
+        val isReleasing = statusUpper == "RELEASING" ||
+            statusUpper == "PUBLISHING" ||
+            statusUpper == "CURRENTLY_PUBLISHING" ||
+            statusUpper == "ONGOING"
+        binding.mediaReleasingDot.isVisible = isReleasing
+        binding.mediaStatus.setTextColor(
+            if (isReleasing) {
+                android.graphics.Color.parseColor("#6BF170")
+            } else {
+                getThemeColor(androidx.appcompat.R.attr.colorPrimary)
+            }
+        )
+        val rawScore = if (media.userScore != 0) media.userScore else media.meanScore ?: 0
+        if (rawScore > 0) {
+            binding.mediaScoreBadge.text = String.format(java.util.Locale.US, "%.1f★", rawScore / 10.0)
+            binding.mediaScoreBadge.isVisible = true
+        } else {
+            binding.mediaScoreBadge.isVisible = false
+        }
     }
 
     private fun createFavButton(targetMedia: Media, rescueMode: Boolean): PopImageButton? {
@@ -544,12 +568,14 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
                     }
                 }
                 updateMediaProgressUi(rescueMode)
+                updateZettaHeaderBadges()
                 maybeStartTrailerBanner(bannerAnimations)
             }
         }
     }
 
     private fun maybeStartTrailerBanner(bannerAnimations: Boolean) {
+        if (!FeatureFlags.ANIME_ENABLED) return
         if (!::binding.isInitialized || compactPlayerActive) return
         if (selected != 0) {
             trailerBannerHelper?.hideAndFallback()

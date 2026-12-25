@@ -483,12 +483,12 @@ class MediaInfoFragment : Fragment() {
         val m = media.value
         val scroll = rememberScrollState()
         LaunchedEffect(scrollTop.intValue) { if (scrollTop.intValue > 0) scroll.scrollTo(0) }
-        val radius by animateDpAsState(if (scroll.value == 0) 32.dp else 0.dp, label = "corner")
+        val radius by animateDpAsState(if (scroll.value == 0) 24.dp else 0.dp, label = "corner")
         val density = LocalDensity.current
         val look = ani.dantotsu.ui.components.rememberInfoLayout()
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = radius, topEnd = radius))
-                .background(MaterialTheme.colorScheme.surface),
+                .background(MaterialTheme.colorScheme.background),
         ) {
             if (m == null) {
                 ProgressSpinner(Modifier.align(Alignment.TopCenter).padding(MaterialTheme.padding.extraLarge))
@@ -511,8 +511,8 @@ class MediaInfoFragment : Fragment() {
 
     @Composable
     private fun MainInfo(m: Media) {
-        Column(Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 16.dp)) {
-            if (m.anime != null) CountdownIfAiring(m)
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)) {
+            if (FeatureFlags.ANIME_ENABLED && m.anime != null) CountdownIfAiring(m)
             InfoRow(
                 stringResource(R.string.mean_score), m.meanScore?.let { (it / 10.0).toString() } ?: "??",
                 accent = true, suffix = stringResource(R.string.score_suffix),

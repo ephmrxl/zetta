@@ -174,8 +174,6 @@ class HomeScreenState(hiddenTitle: String) {
     var onHiddenMore: () -> Unit = {}
 }
 
-/** The unread count on the avatar, centred in its red dot. */
-
 @Composable
 internal fun StatusSection(state: HomeScreenState, visible: Boolean) {
     if (!visible || !state.statusVisible) return
@@ -401,6 +399,29 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val plannedMangaRow = state.rows.getOrNull(5)
     val recommendedRow = state.rows.getOrNull(6)
 
+    // Strictly Manga & Novel items for the featured Hero Banner / Carousel
+    val heroTick = state.trendingRow.mediaTick +
+        state.trendingMangaRow.mediaTick +
+        state.trendingNovelRow.mediaTick
+    val heroItems = remember(
+        state.trendingRow.media,
+        state.trendingMangaRow.media,
+        state.trendingNovelRow.media,
+        heroTick,
+    ) {
+        val candidates = buildList {
+            addAll(state.trendingRow.media.orEmpty())
+            addAll(state.trendingMangaRow.media.orEmpty())
+            addAll(state.trendingNovelRow.media.orEmpty())
+        }
+        candidates
+            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+            .distinctBy { it.id }
+            .take(6)
+    }
+    val hasHero = heroItems.isNotEmpty()
+    val context = LocalContext.current
+
     val allDiscoveryEmpty = !state.trendingRow.loading &&
         !state.trendingMangaRow.loading &&
         !state.trendingManhwaRow.loading &&
@@ -426,7 +447,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = topBarHeight + ZettaTokens.Spacing.Sm,
+                    top = if (hasHero) 0.dp else topBarHeight + ZettaTokens.Spacing.Sm,
                     bottom = ZettaTokens.Spacing.NavBarHeight +
                         ZettaTokens.Spacing.NavBarBottomPadding * 2 +
                         navBarBottom +
@@ -434,6 +455,16 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
             ) {
+                if (hasHero) {
+                    item(key = "hero_carousel") {
+                        ZettaHeroCarousel(
+                            items = heroItems,
+                            topInset = topBarHeight,
+                            onItemClick = { media -> openZettaMediaDetails(context, media) },
+                        )
+                    }
+                }
+
                 if (state.rateLimitVisible) {
                     item(key = "rate_limit") {
                         Banner(state.rateLimitText, state.rateLimitProgress)

@@ -72,9 +72,12 @@ class MediaDetailsViews(private val context: Context) {
 
     private fun roundCard(size: Int, bg: Int) = CardView(context).apply {
         setCardBackgroundColor(bg)
-        radius = 16 * density
-        translationZ = 7 * density
+        radius = (size / 2f) * density
+        cardElevation = 4 * density
+        translationZ = 8 * density
     }
+
+    private fun floatingGlassColor(): Int = Color.parseColor("#CC141317")
 
     // ----- banner / collapsing header -----
     val mediaBanner = KenBurnsView(context).apply {
@@ -112,7 +115,7 @@ class MediaDetailsViews(private val context: Context) {
         id = R.id.mediaTrailerControls
         translationZ = 8 * density
         visibility = View.GONE
-        setCardBackgroundColor(Color.parseColor("#99000000"))
+        setCardBackgroundColor(Color.parseColor("#B3000000"))
         radius = 18 * density
         cardElevation = 0f
         addView(
@@ -130,7 +133,7 @@ class MediaDetailsViews(private val context: Context) {
     val compactPlayerView = DantotsuPlayerView(context).apply { id = R.id.compactPlayerView }
     val compactPlayerClose = CardView(context).apply {
         id = R.id.compactPlayerClose
-        setCardBackgroundColor(Color.parseColor("#99000000"))
+        setCardBackgroundColor(Color.parseColor("#B3000000"))
         radius = 16 * density
         cardElevation = 0f
         addView(
@@ -161,26 +164,26 @@ class MediaDetailsViews(private val context: Context) {
         isFocusable = true
         isFocusableInTouchMode = true
         typeface = font(R.font.poppins_bold)
-        maxLines = 4
+        maxLines = 3
         setHorizontallyScrolling(false)
         text = context.getString(R.string.slogan)
         setTextColor(themeColor(com.google.android.material.R.attr.colorOnBackground))
-        // M3 Expressive: the title in emphasized type, a size up and slightly tighter.
-        textSize = if (ani.dantotsu.ui.theme.Expressive.enabled) 19f else 16f
-        if (ani.dantotsu.ui.theme.Expressive.enabled) letterSpacing = -0.01f
+        textSize = 20f
+        letterSpacing = -0.015f
         ViewCompat.setTransitionName(this, "mediaTitle")
     }
     val mediaStatus = TextView(context).apply {
         id = R.id.mediaStatus
-        alpha = 0.66f
         ellipsize = TextUtils.TruncateAt.MARQUEE
         marqueeRepeatLimit = -1
         typeface = font(R.font.poppins_bold)
-        setPadding(0, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 4f, context.resources.displayMetrics).toInt(), 0, 0)
+        setPadding(0, dp(4), 0, 0)
         isSingleLine = true
         text = context.getString(R.string.status)
-        setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
-        textSize = 14f
+        setTextColor(Color.parseColor("#6BF170"))
+        textSize = 12f
+        letterSpacing = 0.08f
+        isAllCaps = true
     }
     val mediaTitleCollapseContainer = LinearLayout(context).apply {
         id = R.id.mediaTitleCollapseContainer
@@ -190,7 +193,7 @@ class MediaDetailsViews(private val context: Context) {
         addView(mediaStatus, LinearLayout.LayoutParams(wrap, wrap))
     }
     val mediaAddToList = MaterialButton(
-        context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        context, null, com.google.android.material.R.attr.materialButtonStyle
     ).apply {
         id = R.id.mediaAddToList
         ellipsize = TextUtils.TruncateAt.MARQUEE
@@ -198,14 +201,15 @@ class MediaDetailsViews(private val context: Context) {
         insetTop = 0
         insetBottom = 0
         marqueeRepeatLimit = -1
-        setPadding(dp(8), dp(8), dp(8), dp(8))
+        setPadding(dp(16), dp(8), dp(16), dp(8))
         isSingleLine = true
         text = context.getString(R.string.add_list)
-        isAllCaps = true
-        setTextColor(themeColor(com.google.android.material.R.attr.colorSecondary))
+        isAllCaps = false
+        backgroundTintList = tinted(themeColor(androidx.appcompat.R.attr.colorPrimary))
+        setTextColor(Color.WHITE)
         textSize = 14f
-        cornerRadius = dp(16)
-        strokeColor = tinted(context.getColor(R.color.bg_opp))
+        cornerRadius = dp(999)
+        strokeWidth = 0
     }
     val mediaCollapseContainer = LinearLayout(context).apply {
         id = R.id.mediaCollapseContainer
@@ -220,13 +224,13 @@ class MediaDetailsViews(private val context: Context) {
         )
         addView(
             mediaAddToList,
-            LinearLayout.LayoutParams(match, dp(48)).apply {
+            LinearLayout.LayoutParams(match, dp(46)).apply {
                 gravity = Gravity.BOTTOM
                 if (landscape) {
                     topMargin = dp(8)
                 } else {
-                    marginStart = dp(32)
-                    marginEnd = dp(32)
+                    marginStart = dp(20)
+                    marginEnd = dp(20)
                 }
             }
         )
@@ -566,28 +570,30 @@ class MediaDetailsViews(private val context: Context) {
     val mediaHomeImage = ImageFilterView(context).apply {
         id = R.id.mediaHomeImage
         setImageResource(R.drawable.ic_round_home_24)
+        imageTintList = tinted(Color.WHITE)
     }
-    val mediaHome = roundCard(32, context.getColor(R.color.nav_bg)).apply {
+    val mediaHome = roundCard(36, floatingGlassColor()).apply {
         id = R.id.mediaHome
         addView(mediaHomeImage, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
     }
     val incognitoImage = ImageFilterView(context).apply {
         id = R.id.incognitoImage
         setImageResource(R.drawable.ic_incognito_24)
-        imageTintList = tinted(context.getColor(if (landscape) R.color.incognito else R.color.bg))
+        imageTintList = tinted(if (landscape) context.getColor(R.color.incognito) else Color.WHITE)
     }
-    val incognito = roundCard(32, context.getColor(if (landscape) R.color.nav_bg else R.color.bg_opp)).apply {
+    val incognito = roundCard(36, floatingGlassColor()).apply {
         id = R.id.incognito
         visibility = View.GONE
-        addView(incognitoImage, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        addView(incognitoImage, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     }
     val mediaCloseImage = ImageFilterView(context).apply {
         id = R.id.mediaCloseImage
         setImageResource(R.drawable.ic_round_close_24)
+        imageTintList = tinted(Color.WHITE)
     }
-    val mediaClose = roundCard(32, if (landscape) themeColor(android.R.attr.colorBackground) else context.getColor(R.color.nav_bg)).apply {
+    val mediaClose = roundCard(36, floatingGlassColor()).apply {
         id = R.id.mediaClose
-        addView(mediaCloseImage, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        addView(mediaCloseImage, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     }
     val mediaCoverImage = ShapeableImageView(context).apply {
         id = R.id.mediaCoverImage
@@ -595,12 +601,47 @@ class MediaDetailsViews(private val context: Context) {
         shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCorners(CornerFamily.ROUNDED, dp(16).toFloat()).build()
         ViewCompat.setTransitionName(this, "mediaCover")
     }
+    val mediaScoreBadge = TextView(context).apply {
+        typeface = font(R.font.poppins_bold)
+        textSize = 11f
+        setTextColor(Color.parseColor("#381E72"))
+        setPadding(dp(7), dp(2), dp(7), dp(2))
+        visibility = View.GONE
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.parseColor("#D0BCFF"))
+            cornerRadii = floatArrayOf(
+                dp(10).toFloat(), dp(10).toFloat(),
+                0f, 0f,
+                dp(16).toFloat(), dp(16).toFloat(),
+                0f, 0f,
+            )
+        }
+    }
+    val mediaReleasingDot = View(context).apply {
+        visibility = View.GONE
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.parseColor("#6BF170"))
+            setStroke(dp(1), Color.parseColor("#99000000"))
+        }
+    }
     val mediaCover = CardView(context).apply {
         id = R.id.mediaCover
         translationZ = 5 * density
         radius = 16 * density
         cardElevation = 16 * density
         addView(mediaCoverImage, FrameLayout.LayoutParams(dp(108), dp(160)))
+        addView(
+            mediaReleasingDot,
+            FrameLayout.LayoutParams(dp(11), dp(11), Gravity.START or Gravity.BOTTOM).apply {
+                marginStart = dp(7)
+                bottomMargin = dp(7)
+            }
+        )
+        addView(
+            mediaScoreBadge,
+            FrameLayout.LayoutParams(wrap, wrap, Gravity.END or Gravity.BOTTOM)
+        )
     }
     val fragmentExtensionsContainer = FrameLayout(context).apply {
         id = R.id.fragmentExtensionsContainer
@@ -629,22 +670,22 @@ class MediaDetailsViews(private val context: Context) {
         }
         addView(
             mediaHome,
-            CoordinatorLayout.LayoutParams(dp(32), dp(32)).apply {
+            CoordinatorLayout.LayoutParams(dp(36), dp(36)).apply {
                 gravity = Gravity.START
                 setMargins(dp(16), dp(16), dp(16), dp(16))
             }
         )
         addView(
             incognito,
-            CoordinatorLayout.LayoutParams(dp(32), dp(32)).apply {
+            CoordinatorLayout.LayoutParams(dp(36), dp(36)).apply {
                 gravity = Gravity.START
                 topMargin = dp(16)
-                marginStart = dp(56)
+                marginStart = dp(60)
             }
         )
         addView(
             mediaClose,
-            CoordinatorLayout.LayoutParams(dp(32), dp(32)).apply {
+            CoordinatorLayout.LayoutParams(dp(36), dp(36)).apply {
                 gravity = Gravity.END
                 setMargins(dp(16), dp(16), dp(16), dp(16))
             }
