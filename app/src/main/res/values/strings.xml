@@ -1879,4 +1879,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
         <item quantity="other">%d updates in the last 6 months</item>
     </plurals>
     <string name="less">Less</string>
+    <string name="zetta_widget_label">Zetta Carousel</string>
+    <string name="zetta_widget_description">2×3 liquid glass carousel for manga and novels</string>
 </resources>

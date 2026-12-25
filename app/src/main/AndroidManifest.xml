@@ -127,6 +127,29 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/continue_widget_info" />
         </receiver>
+        <receiver
+            android:name=".widgets.zetta.ZettaWidgetProvider"
+            android:exported="true"
+            android:label="@string/zetta_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_PREV" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_NEXT" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_REFRESH" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zetta_widget_info" />
+        </receiver>
+        <activity
+            android:name=".widgets.zetta.ZettaWidgetConfigureActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Dantotsu">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver android:name=".notifications.IncognitoNotificationClickReceiver" />
 
         <activity
@@ -676,6 +699,10 @@
         <service
             android:name=".widgets.upcoming.UpcomingRemoteViewsService"
             android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <service
+            android:name=".widgets.zetta.ZettaWidgetService"
             android:exported="true"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <service

@@ -338,7 +338,40 @@ class HomeFragment : Fragment() {
         initRow(model.getMangaPlanned(), rows[5]!!, getString(R.string.planned_manga))
 
         model.getMangaContinue().observe(viewLifecycleOwner) {
-            if (viewCreated && it != null) bindUserStats()
+            if (viewCreated && it != null) {
+                bindUserStats()
+                context?.let { ctx ->
+                    ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.cacheMediaList(
+                        ctx,
+                        ani.dantotsu.widgets.zetta.ZettaWidgetSource.CONTINUE_READING,
+                        it,
+                    )
+                }
+            }
+        }
+        model.getMangaFav().observe(viewLifecycleOwner) {
+            if (viewCreated && it != null) {
+                val combined = (it + model.getMangaPlanned().value.orEmpty()).distinctBy { m -> m.id }
+                context?.let { ctx ->
+                    ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.cacheMediaList(
+                        ctx,
+                        ani.dantotsu.widgets.zetta.ZettaWidgetSource.SAVED_LIBRARY,
+                        combined,
+                    )
+                }
+            }
+        }
+        model.getMangaPlanned().observe(viewLifecycleOwner) {
+            if (viewCreated && it != null) {
+                val combined = (model.getMangaFav().value.orEmpty() + it).distinctBy { m -> m.id }
+                context?.let { ctx ->
+                    ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.cacheMediaList(
+                        ctx,
+                        ani.dantotsu.widgets.zetta.ZettaWidgetSource.SAVED_LIBRARY,
+                        combined,
+                    )
+                }
+            }
         }
 
         // Refresh manga cards once IdMapper finishes warming in background so "??" resolves to chapter counts.
@@ -498,6 +531,17 @@ class HomeFragment : Fragment() {
             bindDiscoveryRow(ui.recentlyUpdatedMangaRow, recentManga, "Recently Updated Manga")
             bindDiscoveryRow(ui.recentlyUpdatedManhwaRow, recentManhwa, "Recently Updated Manhwa")
             bindDiscoveryRow(ui.recentlyUpdatedNovelRow, recentNovel, "Recently Updated Novels")
+            context?.let { ctx ->
+                val updates = (recentManga + recentManhwa + recentNovel).distinctBy { it.id }
+                if (updates.isNotEmpty()) {
+                    ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.cacheMediaList(
+                        ctx,
+                        ani.dantotsu.widgets.zetta.ZettaWidgetSource.NEW_UPDATES,
+                        updates,
+                        isNewUpdate = true,
+                    )
+                }
+            }
         }
 
         // Wave 2: Trending (drives the numbered 1 2 3 row) & Popular category rows
@@ -612,6 +656,16 @@ class HomeFragment : Fragment() {
             bindDiscoveryRow(ui.trendingManhwaRow, manhwa, "Popular Manhwa")
             bindDiscoveryRow(ui.trendingManhuaRow, manhua, "Trending Manhua")
             bindDiscoveryRow(ui.trendingNovelRow, novel, "Popular Novels")
+            context?.let { ctx ->
+                val trendFeed = (trending + manga + manhwa + novel).distinctBy { it.id }
+                if (trendFeed.isNotEmpty()) {
+                    ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.cacheMediaList(
+                        ctx,
+                        ani.dantotsu.widgets.zetta.ZettaWidgetSource.TRENDING,
+                        trendFeed,
+                    )
+                }
+            }
         }
 
         // Wave 3: Top Rated per category (distinct from Trending & Recently Updated)
