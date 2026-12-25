@@ -76,6 +76,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 import androidx.compose.ui.platform.ComposeView
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.ui.adaptive.LocalScreenLayout
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import ani.dantotsu.ui.theme.DantotsuTheme
@@ -177,7 +178,8 @@ class HomeFragment : Fragment() {
     }
 
     private fun updateNotificationDot() {
-        ui.notificationVisible = MediaServiceType.current() == MediaServiceType.ANILIST &&
+        ui.notificationVisible = FeatureFlags.ANIME_ENABLED &&
+            MediaServiceType.current() == MediaServiceType.ANILIST &&
             Anilist.unreadNotificationCount > 0 &&
             PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
         ui.notificationCount = Anilist.unreadNotificationCount
@@ -205,15 +207,17 @@ class HomeFragment : Fragment() {
         }
         val isMangaBaka = service == MediaServiceType.MANGABAKA
         ui.animeListLabel = if (isMangaBaka) R.string.novel_list else R.string.anime_list
-        ui.animeListVisible = true
+        ui.animeListVisible = FeatureFlags.ANIME_ENABLED || isMangaBaka
         ui.onAnimeList = {
-            ContextCompat.startActivity(
-                requireActivity(), Intent(requireActivity(), ListActivity::class.java)
-                    .putExtra("anime", !isMangaBaka)
-                    .apply { if (isMangaBaka) putExtra("isNovel", true) }
-                    .putExtra("userId", listUserId)
-                    .putExtra("username", listUsername), null
-            )
+            if (FeatureFlags.ANIME_ENABLED || isMangaBaka) {
+                ContextCompat.startActivity(
+                    requireActivity(), Intent(requireActivity(), ListActivity::class.java)
+                        .putExtra("anime", !isMangaBaka)
+                        .apply { if (isMangaBaka) putExtra("isNovel", true) }
+                        .putExtra("userId", listUserId)
+                        .putExtra("username", listUsername), null
+                )
+            }
         }
         ui.onMangaList = {
             ContextCompat.startActivity(
@@ -314,13 +318,21 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupMediaSections(scope: kotlinx.coroutines.CoroutineScope) {
-        val isMangaOnlyHome = MediaServiceType.current() == MediaServiceType.MANGABAKA ||
+        val isMangaOnlyHome = !FeatureFlags.ANIME_ENABLED ||
+            MediaServiceType.current() == MediaServiceType.MANGABAKA ||
             MediaServiceType.current() == MediaServiceType.COMICK
         val rows = ui.rows
-        initRow(model.getAnimeContinue(), rows[0]!!, getString(R.string.continue_watching), isMangaOnlyHome)
-        initRow(model.getAnimeFav(), rows[1]!!, getString(R.string.fav_anime), isMangaOnlyHome)
-        initRow(model.getAnimePlanned(), rows[2]!!, getString(R.string.planned_anime), isMangaOnlyHome)
-        initRow(model.getMissingSequels(), rows[8]!!, getString(R.string.missing_sequels), true)
+        if (FeatureFlags.ANIME_ENABLED) {
+            initRow(model.getAnimeContinue(), rows[0]!!, getString(R.string.continue_watching), isMangaOnlyHome)
+            initRow(model.getAnimeFav(), rows[1]!!, getString(R.string.fav_anime), isMangaOnlyHome)
+            initRow(model.getAnimePlanned(), rows[2]!!, getString(R.string.planned_anime), isMangaOnlyHome)
+            initRow(model.getMissingSequels(), rows[8]!!, getString(R.string.missing_sequels), true)
+        } else {
+            listOf(0, 1, 2, 8).forEach { idx ->
+                rows[idx]?.visible = false
+                rows[idx]?.loading = false
+            }
+        }
         initRow(model.getMangaContinue(), rows[3]!!, getString(R.string.continue_reading))
         initRow(model.getMangaFav(), rows[4]!!, getString(R.string.fav_manga), isMangaOnlyHome)
         initRow(model.getMangaPlanned(), rows[5]!!, getString(R.string.planned_manga))
@@ -332,7 +344,17 @@ class HomeFragment : Fragment() {
         // Refresh manga cards once IdMapper finishes warming in background so "??" resolves to chapter counts.
         IdMapper.mangaLoadedLiveData.observe(viewLifecycleOwner) { loaded ->
             if (loaded == true) {
-                listOf(3, 4, 5, 6).forEach { rows[it]?.adapter?.notifyDataSetChanged() }
+                listOf(3, 4, 5, 6).forEach {
+                    rows[it]?.adapter?.notifyDataSetChanged()
+                    rows[it]?.mediaTick = (rows[it]?.mediaTick ?: 0) + 1
+                }
+                listOf(
+                    ui.trendingRow,
+                    ui.trendingMangaRow,
+                    ui.trendingManhwaRow,
+                    ui.trendingManhuaRow,
+                    ui.trendingNovelRow,
+                ).forEach { it.mediaTick++ }
             }
         }
 
@@ -340,6 +362,164 @@ class HomeFragment : Fragment() {
         rows[6]!!.onEndReached = {
             if (model.recommendationHasNextPage && !model.recommendationLoading) {
                 scope.launch(Dispatchers.IO) { model.loadMoreRecommendations() }
+            }
+        }
+    }
+
+    private fun bindDiscoveryRow(row: HomeMediaRow, list: ArrayList<Media>, title: String) {
+        row.loading = false
+        if (list.isNotEmpty()) {
+            row.visible = true
+            row.empty = false
+            row.submitDirect(list)
+            row.onMore = {
+                MediaListViewActivity.passedMedia = list
+                val intent = Intent(requireContext(), MediaListViewActivity::class.java)
+                    .putExtra("title", title)
+                ContextCompat.startActivity(requireContext(), intent, null)
+            }
+        } else {
+            row.empty = true
+            row.submitDirect(arrayListOf())
+        }
+    }
+
+    private suspend fun loadDiscoveryRows(forceRefresh: Boolean) = coroutineScope {
+        val discoveryRows = listOf(
+            ui.trendingRow,
+            ui.trendingMangaRow,
+            ui.trendingManhwaRow,
+            ui.trendingManhuaRow,
+            ui.trendingNovelRow,
+        )
+        if (forceRefresh || ui.trendingRow.media.isNullOrEmpty()) {
+            withContext(Dispatchers.Main) {
+                if (!viewCreated) return@withContext
+                discoveryRows.forEach {
+                    it.visible = true
+                    it.loading = true
+                    it.empty = false
+                }
+            }
+        }
+
+        val service = MediaServiceType.current()
+        val trendingJob = async(Dispatchers.IO) {
+            tryWithSuspend {
+                when (service) {
+                    MediaServiceType.MANGABAKA -> MangaBaka.query.getTrending()
+                    MediaServiceType.COMICK -> Comick.query.getTrending()
+                    MediaServiceType.MAL -> ArrayList(MAL.jikan.getTopManga(filter = "publishing", limit = 12)?.data?.map { Media(it, false) }.orEmpty())
+                    MediaServiceType.ANILIST -> ArrayList(
+                        Anilist.query.searchAniManga(
+                            type = "MANGA",
+                            perPage = 12,
+                            sort = Anilist.sortBy[2],
+                            hd = true,
+                            adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                        )?.results.orEmpty()
+                    )
+                }
+            } ?: arrayListOf()
+        }
+        val mangaJob = async(Dispatchers.IO) {
+            tryWithSuspend {
+                when (service) {
+                    MediaServiceType.MANGABAKA -> MangaBaka.query.getPopularManga()
+                    MediaServiceType.COMICK -> Comick.query.getPopularManga()
+                    MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking("manga", 15)?.data?.map { Media(it.node, false) }.orEmpty())
+                    MediaServiceType.ANILIST -> ArrayList(
+                        Anilist.query.searchAniManga(
+                            type = "MANGA",
+                            perPage = 15,
+                            sort = Anilist.sortBy[1],
+                            countryOfOrigin = "JP",
+                            format = "MANGA",
+                            adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                        )?.results.orEmpty()
+                    )
+                }
+            } ?: arrayListOf()
+        }
+        val manhwaJob = async(Dispatchers.IO) {
+            tryWithSuspend {
+                when (service) {
+                    MediaServiceType.MANGABAKA -> MangaBaka.query.getPopularManhwa()
+                    MediaServiceType.COMICK -> Comick.query.getPopularManhwa()
+                    MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking("manhwa", 15)?.data?.map { Media(it.node, false) }.orEmpty())
+                    MediaServiceType.ANILIST -> ArrayList(
+                        Anilist.query.searchAniManga(
+                            type = "MANGA",
+                            perPage = 15,
+                            sort = Anilist.sortBy[1],
+                            countryOfOrigin = "KR",
+                            format = "MANGA",
+                            adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                        )?.results.orEmpty()
+                    )
+                }
+            } ?: arrayListOf()
+        }
+        val manhuaJob = async(Dispatchers.IO) {
+            tryWithSuspend {
+                when (service) {
+                    MediaServiceType.MANGABAKA -> ArrayList(
+                        MangaBaka.query.searchSeries(limit = 15, sortBy = "popularity_asc", type = "manhua").results
+                    )
+                    MediaServiceType.COMICK -> arrayListOf()
+                    MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking("manhua", 15)?.data?.map { Media(it.node, false) }.orEmpty())
+                    MediaServiceType.ANILIST -> ArrayList(
+                        Anilist.query.searchAniManga(
+                            type = "MANGA",
+                            perPage = 15,
+                            sort = Anilist.sortBy[1],
+                            countryOfOrigin = "CN",
+                            format = "MANGA",
+                            adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                        )?.results.orEmpty()
+                    )
+                }
+            } ?: arrayListOf()
+        }
+        val novelJob = async(Dispatchers.IO) {
+            tryWithSuspend {
+                when (service) {
+                    MediaServiceType.MANGABAKA -> MangaBaka.query.getTrendingNovels()
+                    MediaServiceType.COMICK -> arrayListOf()
+                    MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking("novels", 15)?.data?.map { Media(it.node, false) }.orEmpty())
+                    MediaServiceType.ANILIST -> ArrayList(
+                        Anilist.query.searchAniManga(
+                            type = "MANGA",
+                            perPage = 15,
+                            sort = Anilist.sortBy[1],
+                            format = "NOVEL",
+                            adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                        )?.results.orEmpty()
+                    )
+                }
+            } ?: arrayListOf()
+        }
+
+        val trending = trendingJob.await()
+        val manga = mangaJob.await()
+        val manhwa = manhwaJob.await()
+        val manhua = manhuaJob.await()
+        val novel = novelJob.await()
+
+        withContext(Dispatchers.Main) {
+            if (!viewCreated) return@withContext
+            bindDiscoveryRow(ui.trendingRow, trending, "Trending")
+            bindDiscoveryRow(ui.trendingMangaRow, manga, "Trending Manga")
+            bindDiscoveryRow(ui.trendingManhwaRow, manhwa, "Trending Manhwa")
+            bindDiscoveryRow(ui.trendingManhuaRow, manhua, "Trending Manhua")
+            bindDiscoveryRow(ui.trendingNovelRow, novel, "Trending Novel")
+
+            val anyLoaded = trending.isNotEmpty() || manga.isNotEmpty() || manhwa.isNotEmpty() ||
+                manhua.isNotEmpty() || novel.isNotEmpty()
+            ui.offlineError = if (!anyLoaded) {
+                "Offline or unreachable — showing cached library items only."
+            } else {
+                null
             }
         }
     }
@@ -554,6 +734,7 @@ class HomeFragment : Fragment() {
             }
 
             val isPullToRefresh = ui.refreshing
+            val discoveryJob = async(Dispatchers.IO) { loadDiscoveryRows(forceRefresh = isPullToRefresh) }
             val homeLoaded = withContext(Dispatchers.IO) {
                 model.initHomePage(forceRefresh = isPullToRefresh)
             }
@@ -561,9 +742,10 @@ class HomeFragment : Fragment() {
             val bannerJob = if (isAnilist) {
                 async(Dispatchers.IO) { model.setListImages() }
             } else null
-            val statusJob = if (isAnilist) {
+            val statusJob = if (isAnilist && FeatureFlags.ANIME_ENABLED) {
                 async(Dispatchers.IO) { model.initUserStatus(forceRefresh = isPullToRefresh) }
             } else null
+            discoveryJob.await()
             bannerJob?.await()
             statusJob?.await()
 

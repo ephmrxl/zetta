@@ -1,52 +1,41 @@
 package ani.dantotsu.home
 
-import ani.dantotsu.ui.components.fadeEdges
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.draw.clipToBounds
-import ani.dantotsu.slideEntrance
-import ani.dantotsu.setSlideIn
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.border
-import android.view.animation.LayoutAnimationController
-import ani.dantotsu.ui.theme.padding
-import android.app.Activity
-import android.graphics.drawable.Animatable
-import android.view.View
-import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import ani.dantotsu.ui.components.ProgressSpinner
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,35 +44,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.FadingEdgeRecyclerView
+import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
-import ani.dantotsu.blurImage
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaAdaptor
+import ani.dantotsu.media.MediaListDialogSmallFragment
 import ani.dantotsu.others.SkeletonView
-import ani.dantotsu.settings.saving.PrefManager
-import ani.dantotsu.settings.saving.PrefName
-import ani.dantotsu.statusBarHeight
-import ani.dantotsu.ui.components.NetworkImage
+import ani.dantotsu.ui.components.AppPullToRefreshBox
+import ani.dantotsu.ui.components.ProgressSpinner
+import ani.dantotsu.ui.components.ZettaTopBar
+import ani.dantotsu.ui.components.fadeEdges
+import ani.dantotsu.ui.design.ZettaTokens
 import ani.dantotsu.ui.theme.PoppinsFamily
-import com.flaviofaria.kenburnsview.KenBurnsView
 
 /** One media row on the home page: loading skeleton, empty state, or a horizontal list. */
 class HomeMediaRow(
@@ -99,19 +92,24 @@ class HomeMediaRow(
     var adapter by mutableStateOf<MediaAdaptor?>(null)
     var media: ArrayList<Media>? = null
 
-    /** Goes up whenever [media] changes, so screens that read the list itself redraw. */
+    /** Goes up whenever [media] changes, so Compose lists recompose cleanly. */
     var mediaTick by mutableIntStateOf(0)
     var onMore: () -> Unit = {}
     var onTitleLongClick: (() -> Unit)? = null
     var onEndReached: (() -> Unit)? = null
 
-    fun submit(list: ArrayList<Media>, activity: androidx.fragment.app.FragmentActivity) {
+    fun submit(list: ArrayList<Media>, activity: FragmentActivity) {
         val current = adapter
         if (current != null && current.type == 0 && current.mediaList === list) {
             current.notifyDataSetChanged()
         } else {
             adapter = MediaAdaptor(0, list, activity)
         }
+        media = list
+        mediaTick++
+    }
+
+    fun submitDirect(list: ArrayList<Media>) {
         media = list
         mediaTick++
     }
@@ -131,24 +129,32 @@ class HomeScreenState(hiddenTitle: String) {
     var userDataLoading by mutableStateOf(true)
 
     var animeListLabel by mutableIntStateOf(R.string.anime_list)
-    var animeListVisible by mutableStateOf(true)
+    var animeListVisible by mutableStateOf(false)
     var animeListImage by mutableStateOf("https://bit.ly/31bsIHq")
     var mangaListImage by mutableStateOf("https://bit.ly/2ZGfcuG")
 
     var rateLimitVisible by mutableStateOf(false)
     var rateLimitProgress by mutableStateOf(false)
     var rateLimitText by mutableStateOf("")
+    var offlineError by mutableStateOf<String?>(null)
 
     var refreshing by mutableStateOf(false)
     var empty by mutableStateOf(false)
     var emptyTick by mutableIntStateOf(0)
 
-    /** Media rows by section index; index 7 (status stories) is [status] instead. */
+    /** Legacy/user-list rows indexed 0..8 (anime indices 0,1,2,8 are gated by [FeatureFlags.ANIME_ENABLED]). */
     var rows: List<HomeMediaRow?> = emptyList()
     var order by mutableStateOf((0 until 9).toList())
     var shown by mutableStateOf(List(9) { true })
 
-    val hidden = HomeMediaRow(hiddenTitle, R.drawable.ic_round_movie_filter_24, R.string.empty).also {
+    /** Zetta Phase 2 discovery rows. */
+    val trendingRow = HomeMediaRow("Trending", R.drawable.ic_round_import_contacts_24, R.string.empty)
+    val trendingMangaRow = HomeMediaRow("Trending Manga", R.drawable.ic_round_import_contacts_24, R.string.empty)
+    val trendingManhwaRow = HomeMediaRow("Trending Manhwa", R.drawable.ic_round_import_contacts_24, R.string.empty)
+    val trendingManhuaRow = HomeMediaRow("Trending Manhua", R.drawable.ic_round_import_contacts_24, R.string.empty)
+    val trendingNovelRow = HomeMediaRow("Trending Novel", R.drawable.ic_round_import_contacts_24, R.string.empty)
+
+    val hidden = HomeMediaRow(hiddenTitle, R.drawable.ic_round_import_contacts_24, R.string.empty).also {
         it.visible = false
         it.loading = false
     }
@@ -168,93 +174,40 @@ class HomeScreenState(hiddenTitle: String) {
     var onHiddenMore: () -> Unit = {}
 }
 
+/** The unread count on the avatar, centred in its red dot. */
 @Composable
-private fun HomeText(text: String, size: Int, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold, color: Color = MaterialTheme.colorScheme.onBackground) =
-    Text(text, color = color, modifier = modifier, style = TextStyle(fontFamily = PoppinsFamily, fontWeight = weight, fontSize = size.sp))
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SectionTitle(title: String, onMore: () -> Unit, onLongClick: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+fun NotificationBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFC6140A)),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            title, color = MaterialTheme.colorScheme.onBackground,
-            style = ani.dantotsu.ui.components.emphasized(TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)),
-            modifier = Modifier.weight(1f).padding(start = 24.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongClick).padding(MaterialTheme.padding.small),
+            count.toString(),
+            color = Color(0xFFF3F3F3),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            style = TextStyle(
+                fontFamily = PoppinsFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                lineHeight = 11.sp,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+            ),
         )
-        Icon(
-            painterResource(eltos.simpledialogfragment.R.drawable.ic_arrow_forward), null, tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(end = 8.dp).clickable { onMore() }.padding(MaterialTheme.padding.small),
-        )
-    }
-}
-
-@Composable
-private fun MediaRecycler(row: HomeMediaRow, adapter: MediaAdaptor) {
-    AndroidView(
-        factory = { ctx ->
-            FadingEdgeRecyclerView(ctx).apply {
-                fadeEdges(horizontal = true)
-                layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false)
-                clipToPadding = false
-                val pad = (20 * ctx.resources.displayMetrics.density).toInt()
-                setPadding(pad, 0, pad, 0)
-                layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
-                addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                        if (!recyclerView.canScrollHorizontally(1)) row.onEndReached?.invoke()
-                    }
-                })
-            }
-        },
-        update = { if (it.adapter !== adapter) it.adapter = adapter },
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-@Composable
-private fun EmptyState(row: HomeMediaRow) {
-    val favourites = row.emptyText == R.string.empty_fav
-    val wideText = row.emptyText == R.string.no_missing_sequels || row.emptyText == R.string.get_recommendations
-    Column(Modifier.fillMaxWidth().height(250.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        ani.dantotsu.ui.components.EmptyStateIcon(
-            row.emptyIcon,
-            tint = if (favourites) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-            alpha = if (favourites) 1f else 0.58f,
-        )
-        Text(
-            stringResource(row.emptyText), color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(if (wideText) 16.dp else 0.dp)
-                .padding(horizontal = if (favourites) 32.dp else 0.dp).alpha(0.58f),
-        )
-        if (row.browseText != null) {
-            Button(onClick = { row.onBrowse?.invoke() }, shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(top = 12.dp).width(128.dp)) {
-                Text(stringResource(row.browseText), textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
-
-@Composable
-fun HomeMediaSection(row: HomeMediaRow, visible: Boolean = true, minHeight: Dp = 250.dp) {
-    if (!visible || !row.visible) return
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle(row.title, row.onMore, row.onTitleLongClick)
-        Box(Modifier.fillMaxWidth().heightIn(min = minHeight), contentAlignment = Alignment.Center) {
-            val adapter = row.adapter
-            when {
-                row.loading -> AndroidView({ SkeletonView(it).apply { tag = "covers" } }, Modifier.fillMaxWidth())
-                row.empty -> EmptyState(row)
-                adapter != null -> MediaRecycler(row, adapter)
-            }
-        }
     }
 }
 
 @Composable
 internal fun StatusSection(state: HomeScreenState, visible: Boolean) {
     if (!visible || !state.statusVisible) return
-    Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(vertical = 8.dp)) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = ZettaTokens.Spacing.Sm),
+    ) {
         val adapter = state.statusAdapter
         if (state.statusLoading || adapter == null) {
             AndroidView({ SkeletonView(it).apply { tag = "circles" } }, Modifier.fillMaxWidth())
@@ -265,9 +218,8 @@ internal fun StatusSection(state: HomeScreenState, visible: Boolean) {
                         fadeEdges(horizontal = true)
                         layoutManager = LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false)
                         clipToPadding = false
-                        val pad = (20 * ctx.resources.displayMetrics.density).toInt()
+                        val pad = (16 * ctx.resources.displayMetrics.density).toInt()
                         setPadding(pad, 0, pad, 0)
-                        layoutAnimation = LayoutAnimationController(setSlideIn(), 0.25f)
                     }
                 },
                 update = { if (it.adapter !== adapter) it.adapter = adapter },
@@ -278,108 +230,170 @@ internal fun StatusSection(state: HomeScreenState, visible: Boolean) {
 }
 
 @Composable
-private fun HomeHeader(state: HomeScreenState) {
-    val density = LocalDensity.current
-    val statusBar = with(density) { statusBarHeight.toDp() }
-    val navBg = colorResource(R.color.nav_bg_inv)
-    val animated = remember { PrefManager.getVal<Boolean>(PrefName.BannerAnimations) }
-    Box(Modifier.fillMaxWidth()) {
-        AndroidView(
-            factory = { ctx -> if (animated) KenBurnsView(ctx) else ImageView(ctx) },
-            update = { img ->
-                img as ImageView
-                img.scaleType = ImageView.ScaleType.CENTER_CROP
-                state.bannerTick
-                val url = state.bannerUrl
-                if (url != null) {
-                    blurImage(img, url)
-                } else {
-                    com.bumptech.glide.Glide.with(img).clear(img)
-                    img.setImageDrawable(null)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(216.dp + statusBar).clipToBounds(),
+private fun Banner(text: String, progress: Boolean) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = ZettaTokens.Shapes.Cover,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ZettaTokens.Spacing.ScreenHorizontal, vertical = ZettaTokens.Spacing.Xs),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (progress) ProgressSpinner(Modifier.padding(end = 10.dp).size(16.dp), strokeWidth = 2.dp)
+            Text(
+                text,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZettaMediaRowSection(
+    row: HomeMediaRow,
+    visible: Boolean = true,
+    useSeeAllLabel: Boolean = true,
+    isContinueRow: Boolean = false,
+    isRankedRow: Boolean = false,
+    hideIfEmpty: Boolean = false,
+) {
+    if (!visible || !row.visible) return
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val tick = row.mediaTick
+    val items = remember(row.media, tick) { row.media.orEmpty().toList() }
+
+    if (!row.loading && items.isEmpty() && (hideIfEmpty || row.empty && row.browseText == null)) {
+        if (hideIfEmpty) return
+    }
+
+    val openLongClick: (Media) -> Unit = { media ->
+        if (activity != null && !media.isSkeleton && activity.supportFragmentManager.findFragmentByTag("list") == null) {
+            MediaListDialogSmallFragment.newInstance(media)
+                .show(activity.supportFragmentManager, "list")
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ZettaSectionHeader(
+            title = row.title,
+            actionLabel = if (useSeeAllLabel && items.isNotEmpty()) "See all" else null,
+            showArrow = !useSeeAllLabel && items.isNotEmpty(),
+            onAction = if (items.isNotEmpty()) row.onMore else null,
+            onLongClick = row.onTitleLongClick,
         )
-        val background = MaterialTheme.colorScheme.background
-        Box(
-            Modifier.matchParentSize().drawBehind {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(background.copy(alpha = 0f), background),
-                        // solid by the foot of the picture, or a taller header leaves a hard edge there
-                        startY = -94.dp.toPx(), endY = (216.dp + statusBar).toPx(),
-                    )
-                )
-            }
-        )
-        Column(Modifier.padding(top = statusBar)) {
-            Row(Modifier.fillMaxWidth().padding(MaterialTheme.padding.extraLarge), verticalAlignment = Alignment.Top) {
-                Box(Modifier.weight(1f).heightIn(min = 64.dp)) {
-                    if (state.userLoaded) {
-                        Column(Modifier.slideEntrance()) {
-                            HomeText(state.userName, 16, Modifier.padding(bottom = 0.dp))
-                            if (state.showEpisodes) {
-                                Row {
-                                    Text(stringResource(R.string.episodes_watched), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.alignByBaseline().alpha(0.58f))
-                                    ani.dantotsu.ui.components.RollingText(state.episodes, TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp), MaterialTheme.colorScheme.primary, Modifier.alignByBaseline().padding(start = 4.dp))
-                                }
-                            }
-                            Row {
-                                Text(stringResource(R.string.chapters_read), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.alignByBaseline().alpha(0.58f))
-                                ani.dantotsu.ui.components.RollingText(state.chapters, TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp), MaterialTheme.colorScheme.primary, Modifier.alignByBaseline().padding(start = 4.dp))
-                            }
+        when {
+            row.loading -> ZettaSkeletonRow(ranked = isRankedRow)
+            items.isEmpty() -> ZettaEmptyStateCard(
+                iconRes = row.emptyIcon,
+                message = stringResource(row.emptyText),
+                actionLabel = row.browseText?.let { stringResource(it) },
+                onAction = row.onBrowse,
+            )
+            else -> {
+                val listState = rememberLazyListState()
+                val onEndReached = row.onEndReached
+                if (onEndReached != null) {
+                    LaunchedEffect(listState, items.size) {
+                        snapshotFlow {
+                            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            lastVisible >= (items.size - 3).coerceAtLeast(0)
+                        }.collect { nearEnd ->
+                            if (nearEnd) onEndReached()
                         }
                     }
-                    if (state.userDataLoading) {
-                        ani.dantotsu.ui.components.AppLinearProgress(Modifier.fillMaxWidth().padding(end = 16.dp).align(Alignment.Center))
-                    }
                 }
-                Box(Modifier.padding(end = 10.dp, top = 4.dp).size(52.dp).padding(1.dp).clip(CircleShape).background(navBg)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape).clickable { state.onSearch() }, contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_round_search_24), null, tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-                Box(Modifier.slideEntrance()) {
-                    val haptics = LocalHapticFeedback.current
-                    @OptIn(ExperimentalFoundationApi::class)
-                    Box(
-                        Modifier.padding(top = 4.dp).size(52.dp).clip(ani.dantotsu.ui.components.avatarShape()).background(navBg)
-                            .combinedClickable(
-                                onClick = { state.onSettings() },
-                                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); state.onProfile() },
-                            ),
-                    ) {
-                        AndroidView(
-                            factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER; setImageResource(R.drawable.ic_round_settings_24) } },
-                            update = { state.avatarTick; HomePageAdapterHelper.bindServiceAvatar(it) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        // the MaterialCardView outline sat on top of the picture
-                        Box(Modifier.matchParentSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = ZettaTokens.Spacing.ScreenHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(if (isRankedRow) ZettaTokens.Spacing.Sm else ZettaTokens.Spacing.Md),
+                ) {
+                    itemsIndexed(
+                        items = items,
+                        key = { index, item -> "${row.title}_${item.id}_$index" },
+                    ) { index, media ->
+                        when {
+                            isRankedRow -> ZettaRankedTrendingCard(
+                                rank = index + 1,
+                                media = media,
+                                onClick = { openZettaMediaDetails(context, media) },
+                                onLongClick = { openLongClick(media) },
+                            )
+                            isContinueRow -> ZettaContinueCard(
+                                media = media,
+                                onClick = { openZettaMediaDetails(context, media) },
+                                onLongClick = { openLongClick(media) },
+                            )
+                            else -> ZettaPosterCard(
+                                media = media,
+                                onClick = { openZettaMediaDetails(context, media) },
+                                onLongClick = { openLongClick(media) },
+                            )
+                        }
                     }
-                    if (state.notificationVisible) NotificationBadge(state.notificationCount, Modifier.align(Alignment.BottomEnd))
-                }
-            }
-            if (state.userLoaded) {
-                BannerPair {
-                    if (state.animeListVisible) {
-                        BannerCard(stringResource(state.animeListLabel), state.animeListImage, 0.6f, order = 0) { state.onAnimeList() }
-                    }
-                    BannerCard(stringResource(R.string.manga_list), state.mangaListImage, 0.6f, order = 1) { state.onMangaList() }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Banner(text: String, progress: Boolean) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+private fun ZettaHomeTopActions(state: HomeScreenState) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (progress) ProgressSpinner(Modifier.padding(end = 10.dp).size(16.dp), strokeWidth = 2.dp)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = PoppinsFamily)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { state.onSearch() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_round_search_24),
+                contentDescription = stringResource(R.string.search),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .combinedClickable(
+                        onClick = { state.onSettings() },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            state.onProfile()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_round_settings_24),
+                    contentDescription = stringResource(R.string.settings),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (state.notificationVisible) {
+                NotificationBadge(
+                    count = state.notificationCount,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
         }
     }
 }
@@ -387,43 +401,209 @@ private fun Banner(text: String, progress: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(scroll) {
-        snapshotFlow { scroll.canScrollForward }.collect { state.onBottomEdge(!it) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = maxOf(
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+        with(density) { bottomInset.toDp() },
+    )
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarHeight = with(density) { topBarHeightPx.toDp() }.coerceAtLeast(
+        statusBarTop + ZettaTokens.Spacing.TopBarLargeMinHeight,
+    )
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
     }
-    ani.dantotsu.ui.components.AppPullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { state.onRefresh() }, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-            HomeHeader(state)
-            if (state.rateLimitVisible) Banner(state.rateLimitText, state.rateLimitProgress)
-            if (7 !in state.order) StatusSection(state, state.shown.getOrElse(7) { true })
-            HomeMediaSection(state.hidden, minHeight = 0.dp)
-            state.order.forEach { i ->
-                val shown = state.shown.getOrElse(i) { true }
-                if (i == 7) StatusSection(state, shown) else state.rows.getOrNull(i)?.let { HomeMediaSection(it, shown) }
-            }
-            if (state.empty) {
-                Column(Modifier.fillMaxWidth()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            ImageView(ctx).apply {
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                contentDescription = ctx.getString(R.string.app_name)
-                                (32 * ctx.resources.displayMetrics.density).toInt().let { setPadding(it, it, it, it) }
-                                setImageResource(R.drawable.anim_splash)
-                                setOnClickListener { (drawable as? Animatable)?.start(); state.onDantotsuClick() }
-                            }
-                        },
-                        update = { state.emptyTick; (it.drawable as? Animatable)?.start() },
-                        modifier = Modifier.fillMaxWidth().height(480.dp),
-                    )
-                    Text(
-                        stringResource(R.string.app_name), color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
-                        style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Thin, fontSize = 64.sp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward }.collect { state.onBottomEdge(!it) }
+    }
+
+    val continueReadingRow = state.rows.getOrNull(3)
+    val favMangaRow = state.rows.getOrNull(4)
+    val plannedMangaRow = state.rows.getOrNull(5)
+    val recommendedRow = state.rows.getOrNull(6)
+
+    val allDiscoveryEmpty = !state.trendingRow.loading &&
+        !state.trendingMangaRow.loading &&
+        !state.trendingManhwaRow.loading &&
+        !state.trendingManhuaRow.loading &&
+        !state.trendingNovelRow.loading &&
+        state.trendingRow.media.isNullOrEmpty() &&
+        state.trendingMangaRow.media.isNullOrEmpty() &&
+        state.trendingManhwaRow.media.isNullOrEmpty() &&
+        state.trendingManhuaRow.media.isNullOrEmpty() &&
+        state.trendingNovelRow.media.isNullOrEmpty() &&
+        (continueReadingRow?.media.isNullOrEmpty()) &&
+        (recommendedRow?.media.isNullOrEmpty())
+
+    AppPullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = { state.onRefresh() },
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = topBarHeight + ZettaTokens.Spacing.Sm,
+                    bottom = ZettaTokens.Spacing.NavBarHeight +
+                        ZettaTokens.Spacing.NavBarBottomPadding * 2 +
+                        navBarBottom +
+                        ZettaTokens.Spacing.Xl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
+            ) {
+                if (state.rateLimitVisible) {
+                    item(key = "rate_limit") {
+                        Banner(state.rateLimitText, state.rateLimitProgress)
+                    }
+                }
+
+                state.offlineError?.let { errorMsg ->
+                    item(key = "offline_error") {
+                        ZettaErrorBanner(
+                            message = errorMsg,
+                            onRetry = { state.onRefresh() },
+                        )
+                    }
+                }
+
+                if (FeatureFlags.ANIME_ENABLED && state.statusVisible) {
+                    item(key = "status_stories") {
+                        StatusSection(state, state.shown.getOrElse(7) { true })
+                    }
+                }
+
+                if (state.hidden.visible) {
+                    item(key = "hidden") {
+                        ZettaMediaRowSection(
+                            row = state.hidden,
+                            useSeeAllLabel = true,
+                        )
+                    }
+                }
+
+                // Continue Reading carousel (strictly manga/novel, anime rows gated off)
+                if (continueReadingRow != null && state.shown.getOrElse(3) { true }) {
+                    val hasContinue = !continueReadingRow.media.isNullOrEmpty()
+                    if (continueReadingRow.loading || hasContinue) {
+                        item(key = "continue_reading") {
+                            ZettaMediaRowSection(
+                                row = continueReadingRow,
+                                isContinueRow = true,
+                                useSeeAllLabel = true,
+                                hideIfEmpty = true,
+                            )
+                        }
+                    }
+                }
+
+                // Ranked Trending row (07-trending-angka.jpg style: outline numerals behind covers)
+                item(key = "ranked_trending") {
+                    ZettaMediaRowSection(
+                        row = state.trendingRow,
+                        isRankedRow = true,
+                        useSeeAllLabel = true,
+                        hideIfEmpty = false,
                     )
                 }
+
+                // Horizontal category rows (01-dantotsu-tab-manga.jpg style)
+                item(key = "trending_manga") {
+                    ZettaMediaRowSection(
+                        row = state.trendingMangaRow,
+                        useSeeAllLabel = true,
+                        hideIfEmpty = true,
+                    )
+                }
+                item(key = "trending_manhwa") {
+                    ZettaMediaRowSection(
+                        row = state.trendingManhwaRow,
+                        useSeeAllLabel = true,
+                        hideIfEmpty = true,
+                    )
+                }
+                item(key = "trending_manhua") {
+                    ZettaMediaRowSection(
+                        row = state.trendingManhuaRow,
+                        useSeeAllLabel = true,
+                        hideIfEmpty = true,
+                    )
+                }
+                item(key = "trending_novel") {
+                    ZettaMediaRowSection(
+                        row = state.trendingNovelRow,
+                        useSeeAllLabel = true,
+                        hideIfEmpty = true,
+                    )
+                }
+
+                // Strictly gated anime rows (hidden when FeatureFlags.ANIME_ENABLED == false)
+                if (FeatureFlags.ANIME_ENABLED) {
+                    listOf(0, 1, 2, 8).forEach { idx ->
+                        val row = state.rows.getOrNull(idx)
+                        if (row != null && state.shown.getOrElse(idx) { true }) {
+                            item(key = "anime_row_$idx") {
+                                ZettaMediaRowSection(row = row, useSeeAllLabel = true)
+                            }
+                        }
+                    }
+                }
+
+                // User's manga library & recommendations
+                if (plannedMangaRow != null && state.shown.getOrElse(5) { true } && !plannedMangaRow.media.isNullOrEmpty()) {
+                    item(key = "planned_manga") {
+                        ZettaMediaRowSection(row = plannedMangaRow, useSeeAllLabel = true)
+                    }
+                }
+                if (favMangaRow != null && state.shown.getOrElse(4) { true } && !favMangaRow.media.isNullOrEmpty()) {
+                    item(key = "fav_manga") {
+                        ZettaMediaRowSection(row = favMangaRow, useSeeAllLabel = true)
+                    }
+                }
+                if (recommendedRow != null && state.shown.getOrElse(6) { true }) {
+                    val hasRecs = !recommendedRow.media.isNullOrEmpty()
+                    if (recommendedRow.loading || hasRecs) {
+                        item(key = "recommended") {
+                            ZettaMediaRowSection(row = recommendedRow, useSeeAllLabel = true, hideIfEmpty = true)
+                        }
+                    }
+                }
+
+                if (state.empty || allDiscoveryEmpty) {
+                    item(key = "home_empty") {
+                        ZettaEmptyStateCard(
+                            iconRes = R.drawable.ic_round_import_contacts_24,
+                            message = if (state.offlineError != null) {
+                                "Couldn't load your reading feed. Check your connection and try again."
+                            } else {
+                                "Nothing to show here yet. Explore manga and novels or refresh to load recommendations."
+                            },
+                            actionLabel = if (state.offlineError != null) "Retry" else stringResource(R.string.browse_manga),
+                            onAction = {
+                                if (state.offlineError != null) state.onRefresh() else state.onSearch()
+                            },
+                        )
+                    }
+                }
             }
-            Box(Modifier.height(128.dp + with(LocalDensity.current) { bottomInset.toDp() }))
+
+            // Floating ZettaTopBar with scrolled glass surface (glass ONLY on floating chrome)
+            ZettaTopBar(
+                title = "Home",
+                largeTitle = true,
+                scrolled = isScrolled,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+                    .onSizeChanged { topBarHeightPx = it.height },
+                actions = { ZettaHomeTopActions(state) },
+            )
         }
     }
 }

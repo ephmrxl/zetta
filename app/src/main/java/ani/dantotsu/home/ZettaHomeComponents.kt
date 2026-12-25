@@ -1,0 +1,658 @@
+package ani.dantotsu.home
+
+import android.content.Context
+import android.content.Intent
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
+import ani.dantotsu.R
+import ani.dantotsu.connections.mapping.IdMapper
+import ani.dantotsu.media.Media
+import ani.dantotsu.media.MediaDetailsActivity
+import ani.dantotsu.media.Selected
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.ui.components.NetworkImage
+import ani.dantotsu.ui.design.ZettaTokens
+import ani.dantotsu.ui.design.ZettaTypography
+import java.io.Serializable
+import java.util.Locale
+
+internal fun zettaScoreText(media: Media): String? {
+    val raw = if (media.userScore != 0) media.userScore else media.meanScore ?: 0
+    if (raw <= 0) return null
+    val value = raw / 10.0
+    return String.format(Locale.US, "%.1f", value)
+}
+
+internal fun zettaTotalChapters(media: Media): Int? {
+    if (media.manga == null) return null
+    val serviceOrMapper = media.manga.totalChapters ?: IdMapper.getCachedChapters(media)
+    val extLatest = runCatching {
+        PrefManager.getNullableCustomVal("Selected-${media.id}", null, Selected::class.java)
+            ?.latest
+            ?.toInt()
+            ?.takeIf { it > 0 }
+    }.getOrNull()
+    return when {
+        extLatest != null && serviceOrMapper != null -> maxOf(extLatest, serviceOrMapper)
+        extLatest != null -> extLatest
+        else -> serviceOrMapper
+    }
+}
+
+internal fun zettaIsReleasing(media: Media): Boolean {
+    val status = media.status?.uppercase(Locale.US) ?: return false
+    return status == "RELEASING" || status == "PUBLISHING" || status == "CURRENTLY_PUBLISHING" || status == "ONGOING"
+}
+
+internal fun zettaChapterProgressText(media: Media): String {
+    val read = media.userProgress?.takeIf { it >= 0 }?.toString() ?: "~"
+    val total = zettaTotalChapters(media)?.toString() ?: "??"
+    return "$read | $total"
+}
+
+internal fun openZettaMediaDetails(context: Context, media: Media) {
+    if (media.isSkeleton) return
+    val intent = Intent(context, MediaDetailsActivity::class.java)
+        .putExtra("media", media as Serializable)
+    ContextCompat.startActivity(context, intent, null)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ZettaSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    showArrow: Boolean = false,
+    onAction: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = ZettaTokens.Spacing.ScreenHorizontal,
+                end = ZettaTokens.Spacing.ScreenHorizontal,
+                top = ZettaTokens.Spacing.Sm,
+                bottom = ZettaTokens.Spacing.Sm,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .combinedClickable(
+                    enabled = onLongClick != null,
+                    onClick = {},
+                    onLongClick = onLongClick,
+                ),
+        )
+        if (onAction != null) {
+            if (!actionLabel.isNullOrBlank()) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(ZettaTokens.Shapes.Chip)
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = ZettaTokens.Spacing.Sm, vertical = ZettaTokens.Spacing.Xs),
+                )
+            } else if (showArrow) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(ZettaTokens.Shapes.Pill)
+                        .clickable(onClick = onAction),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(eltos.simpledialogfragment.R.drawable.ic_arrow_forward),
+                        contentDescription = "See all $title",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ZettaScoreBadge(
+    score: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = 10.dp, bottomEnd = ZettaTokens.Radius.Cover))
+            .background(ZettaTokens.Colors.ScoreBadgeBackground)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = score,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 12.sp,
+            ),
+            color = ZettaTokens.Colors.ScoreBadgeContent,
+            maxLines = 1,
+        )
+        Text(
+            text = "★",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 12.sp,
+            ),
+            color = ZettaTokens.Colors.ScoreBadgeContent,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun ZettaReleasingDot(
+    modifier: Modifier = Modifier,
+    size: Dp = 12.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(1.5.dp)
+            .clip(CircleShape)
+            .background(ZettaTokens.Colors.StatusReleasing),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ZettaPosterCard(
+    media: Media,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 112.dp,
+    onLongClick: (() -> Unit)? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val score = remember(media.id, media.userScore, media.meanScore) { zettaScoreText(media) }
+    val releasing = remember(media.id, media.status) { zettaIsReleasing(media) }
+    val progress = remember(media.id, media.userProgress, media.manga?.totalChapters) {
+        zettaChapterProgressText(media)
+    }
+    val shape = ZettaTokens.Shapes.Cover
+
+    Column(
+        modifier = modifier
+            .width(cardWidth)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.68f)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .then(
+                    if (focused) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                    } else {
+                        Modifier
+                    }
+                ),
+        ) {
+            NetworkImage(
+                url = media.cover,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            if (releasing) {
+                ZettaReleasingDot(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 6.dp, bottom = 6.dp),
+                )
+            }
+            if (score != null) {
+                ZettaScoreBadge(
+                    score = score,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = media.userPreferredName,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = progress,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ZettaContinueCard(
+    media: Media,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 132.dp,
+    onLongClick: (() -> Unit)? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val releasing = remember(media.id, media.status) { zettaIsReleasing(media) }
+    val read = media.userProgress ?: 0
+    val total = remember(media.id, media.manga?.totalChapters) { zettaTotalChapters(media) }
+    val fraction = if (total != null && total > 0) (read.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+    val progressLabel = "${media.userProgress ?: "~"} | ${total ?: "??"}"
+    val shape = ZettaTokens.Shapes.Cover
+
+    Column(
+        modifier = modifier
+            .width(cardWidth)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.70f)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .then(
+                    if (focused) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                    } else {
+                        Modifier
+                    }
+                ),
+        ) {
+            NetworkImage(
+                url = media.cover,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            if (releasing) {
+                ZettaReleasingDot(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 6.dp, bottom = if (fraction != null) 10.dp else 6.dp),
+                )
+            }
+            if (fraction != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(4.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = media.userPreferredName,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = progressLabel,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Ranked trending item matching `07-trending-angka.jpg`:
+ * Large hollow/outlined rank numeral rendered behind the left edge of the poster cover.
+ * Zero TV/CC/mic badges.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ZettaRankedTrendingCard(
+    rank: Int,
+    media: Media,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val releasing = remember(media.id, media.status) { zettaIsReleasing(media) }
+    val score = remember(media.id, media.userScore, media.meanScore) { zettaScoreText(media) }
+    val strokeWidthPx = with(LocalDensity.current) { 2.dp.toPx() }
+    val coverWidth = 116.dp
+    val coverHeight = 168.dp
+    val numeralOverlap = if (rank >= 10) 44.dp else 30.dp
+    val shape = ZettaTokens.Shapes.Cover
+
+    Column(
+        modifier = modifier
+            .width(coverWidth + numeralOverlap)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(coverHeight),
+        ) {
+            // Outline rank numeral behind the cover card
+            Text(
+                text = rank.toString(),
+                style = TextStyle(
+                    fontFamily = ZettaTypography.BuiltInPoppins,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (rank >= 10) 96.sp else 118.sp,
+                    lineHeight = 118.sp,
+                    drawStyle = Stroke(
+                        width = strokeWidthPx,
+                        join = StrokeJoin.Round,
+                    ),
+                ),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = if (rank >= 10) (-2).dp else 0.dp, y = 10.dp)
+                    .zIndex(0f),
+            )
+            // Poster cover placed in front of the numeral
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(coverWidth)
+                    .height(coverHeight)
+                    .zIndex(1f)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .then(
+                        if (focused) {
+                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                        } else {
+                            Modifier
+                        }
+                    ),
+            ) {
+                NetworkImage(
+                    url = media.cover,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                if (releasing) {
+                    ZettaReleasingDot(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 6.dp, bottom = 6.dp),
+                    )
+                }
+                if (score != null) {
+                    ZettaScoreBadge(
+                        score = score,
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = media.userPreferredName,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(start = numeralOverlap)
+                .fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+internal fun ZettaSkeletonRow(
+    ranked: Boolean = false,
+    count: Int = 4,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = ZettaTokens.Spacing.ScreenHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Md),
+        userScrollEnabled = false,
+    ) {
+        items(count) {
+            Column(
+                modifier = Modifier.width(if (ranked) 146.dp else 112.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (ranked) 168.dp else 164.dp)
+                        .clip(ZettaTokens.Shapes.Cover)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.85f)
+                        .height(12.dp)
+                        .clip(ZettaTokens.Shapes.Badge)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.45f)
+                        .height(10.dp)
+                        .clip(ZettaTokens.Shapes.Badge)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ZettaEmptyStateCard(
+    @DrawableRes iconRes: Int,
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = ZettaTokens.Shapes.Card,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = ZettaTokens.Spacing.ScreenHorizontal),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ZettaTokens.Spacing.Xl, vertical = ZettaTokens.Spacing.Xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Button(
+                    onClick = onAction,
+                    shape = ZettaTokens.Shapes.Pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.padding(top = ZettaTokens.Spacing.Xs),
+                ) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ZettaErrorBanner(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = ZettaTokens.Shapes.Cover,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = ZettaTokens.Spacing.ScreenHorizontal),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ZettaTokens.Spacing.Lg, vertical = ZettaTokens.Spacing.Md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Md),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_round_wifi_off_24),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Retry",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier
+                    .clip(ZettaTokens.Shapes.Chip)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = ZettaTokens.Spacing.Sm, vertical = ZettaTokens.Spacing.Xs),
+            )
+        }
+    }
+}

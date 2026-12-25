@@ -135,6 +135,7 @@ fun BigHomeScreen(state: HomeScreenState) {
 /** The rows in the user's order, leaving out the ones they hid; section 7 is the status stories. */
 private fun LazyListScope.homeSections(state: HomeScreenState, sizes: BigHomeSizes, onRest: (Media) -> Unit) {
     state.order.forEach { index ->
+        if (!ani.dantotsu.FeatureFlags.ANIME_ENABLED && index in listOf(0, 1, 2, 7, 8)) return@forEach
         if (!state.shown.getOrElse(index) { true }) return@forEach
         if (index == STATUS_SECTION) {
             item(key = "status") { StatusSection(state, true) }
@@ -152,11 +153,19 @@ private fun LazyListScope.homeSections(state: HomeScreenState, sizes: BigHomeSiz
  */
 @Composable
 private fun spotlightPicks(state: HomeScreenState): List<SpotlightPick> {
-    val sources = listOf(
-        CONTINUE_SECTION to stringResource(R.string.continue_watching),
-        RECOMMENDED_SECTION to stringResource(R.string.recommended),
-        PLANNED_SECTION to stringResource(R.string.planned_anime),
-    )
+    val sources = if (ani.dantotsu.FeatureFlags.ANIME_ENABLED) {
+        listOf(
+            CONTINUE_SECTION to stringResource(R.string.continue_watching),
+            RECOMMENDED_SECTION to stringResource(R.string.recommended),
+            PLANNED_SECTION to stringResource(R.string.planned_anime),
+        )
+    } else {
+        listOf(
+            3 to stringResource(R.string.continue_reading),
+            RECOMMENDED_SECTION to stringResource(R.string.recommended),
+            5 to stringResource(R.string.planned_manga),
+        )
+    }
     // reading each row's tick recomposes this when the row's list changes
     val lists = sources.map { (index, reason) ->
         val row = state.rows.getOrNull(index)
