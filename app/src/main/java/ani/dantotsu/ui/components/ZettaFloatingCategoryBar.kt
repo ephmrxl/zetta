@@ -37,13 +37,43 @@ enum class ZettaMediaCategory(val label: String) {
  * Never matches anime-only items when `media.manga == null`.
  */
 fun Media.matchesZettaCategory(category: ZettaMediaCategory): Boolean {
-    val isNovel = format.equals("NOVEL", ignoreCase = true) ||
-        format.equals("LIGHT_NOVEL", ignoreCase = true)
+    val fmt = format?.uppercase()
+    val isNovel = fmt == "NOVEL" || fmt == "LIGHT_NOVEL"
+    val isManhwaFormat = fmt == "MANHWA"
+    val isManhuaFormat = fmt == "MANHUA"
     val country = countryOfOrigin?.uppercase()
+    val isKr = isManhwaFormat || country == "KR"
+    val isCn = isManhuaFormat || country == "CN" || country == "TW"
     return when (category) {
         ZettaMediaCategory.NOVEL -> isNovel
-        ZettaMediaCategory.MANHWA -> !isNovel && (country == "KR" || country == "CN" || country == "TW")
-        ZettaMediaCategory.MANGA -> !isNovel && country != "KR" && country != "CN" && country != "TW"
+        ZettaMediaCategory.MANHWA -> !isNovel && (isKr || isCn)
+        ZettaMediaCategory.MANGA -> !isNovel && !isKr && !isCn
+    }
+}
+
+/**
+ * Strict client-side safety filter for Search format separation.
+ * - `"manga"`: `format = MANGA`, `countryOfOrigin = JP` (rejects KR/CN/TW/NOVEL/MANHWA/MANHUA)
+ * - `"manhwa"`: `format = MANGA`, `countryOfOrigin = KR` (or `format = MANHWA`)
+ * - `"manhua"`: `format = MANGA`, `countryOfOrigin = CN` (or `TW`, or `format = MANHUA`)
+ * - `"manhwa_group"`: floating pill `Manhwa` allowing `KR` or `CN`/`TW` (non-novel)
+ * - `"novel"`: `format = NOVEL` or `LIGHT_NOVEL`
+ * - any other chip (`"all"`, `"releasing"`, `"completed"`, `"score"`): returns true (keeps manga & novels only when non-anime)
+ */
+fun Media.matchesZettaSearchFilter(filterId: String): Boolean {
+    val fmt = format?.uppercase()
+    val country = countryOfOrigin?.uppercase()
+    val isNovel = fmt == "NOVEL" || fmt == "LIGHT_NOVEL"
+    val isManhwa = !isNovel && (fmt == "MANHWA" || country == "KR")
+    val isManhua = !isNovel && (fmt == "MANHUA" || country == "CN" || country == "TW")
+    val isMangaJp = !isNovel && !isManhwa && !isManhua && (country == null || country == "JP")
+    return when (filterId) {
+        "manga" -> isMangaJp
+        "manhwa" -> isManhwa
+        "manhua" -> isManhua
+        "manhwa_group" -> isManhwa || isManhua
+        "novel" -> isNovel
+        else -> true
     }
 }
 

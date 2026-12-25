@@ -44,6 +44,7 @@ import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.ui.components.ZettaFilterChipItem
 import ani.dantotsu.ui.components.ZettaMediaCategory
+import ani.dantotsu.ui.components.matchesZettaSearchFilter
 import ani.dantotsu.ui.theme.DantotsuTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,8 +118,10 @@ class SearchActivity : AppCompatActivity() {
         zettaQuery = model.aniMangaSearchResults.search.orEmpty()
         zettaSelectedChip = when {
             model.aniMangaSearchResults.format.equals("NOVEL", ignoreCase = true) -> "novel"
+            model.aniMangaSearchResults.countryOfOrigin.equals("KR,CN", ignoreCase = true) -> "manhwa_group"
             model.aniMangaSearchResults.countryOfOrigin.equals("KR", ignoreCase = true) -> "manhwa"
             model.aniMangaSearchResults.countryOfOrigin.equals("CN", ignoreCase = true) -> "manhua"
+            model.aniMangaSearchResults.countryOfOrigin.equals("JP", ignoreCase = true) -> "manga"
             model.aniMangaSearchResults.status.equals("RELEASING", ignoreCase = true) -> "releasing"
             model.aniMangaSearchResults.status.equals("FINISHED", ignoreCase = true) -> "completed"
             model.aniMangaSearchResults.sort == Anilist.sortBy[0] -> "score"
@@ -126,7 +129,7 @@ class SearchActivity : AppCompatActivity() {
         }
         zettaCategory = when (zettaSelectedChip) {
             "novel" -> ZettaMediaCategory.NOVEL
-            "manhwa", "manhua" -> ZettaMediaCategory.MANHWA
+            "manhwa", "manhua", "manhwa_group" -> ZettaMediaCategory.MANHWA
             else -> ZettaMediaCategory.MANGA
         }
         loadZettaHistory()
@@ -136,7 +139,9 @@ class SearchActivity : AppCompatActivity() {
 
         if (model.aniMangaSearchResults.results.isNotEmpty()) {
             zettaResults.clear()
-            zettaResults.addAll(model.aniMangaSearchResults.results)
+            zettaResults.addAll(
+                model.aniMangaSearchResults.results.filter { it.matchesZettaSearchFilter(zettaSelectedChip) }
+            )
             zettaHasNextPage = model.aniMangaSearchResults.hasNextPage
         }
 
@@ -167,9 +172,10 @@ class SearchActivity : AppCompatActivity() {
                 }
                 val sourceLabel = remember(zettaSelectedChip, serviceName) {
                     val kind = when (zettaSelectedChip) {
-                        "manga" -> "Manga"
-                        "manhwa" -> "Manhwa"
-                        "manhua" -> "Manhua"
+                        "manga" -> "Manga (JP)"
+                        "manhwa" -> "Manhwa (KR)"
+                        "manhua" -> "Manhua (CN)"
+                        "manhwa_group" -> "Manhwa & Manhua"
                         "novel" -> "Novel"
                         "releasing" -> "Releasing"
                         "completed" -> "Completed"
@@ -229,7 +235,7 @@ class SearchActivity : AppCompatActivity() {
                         zettaCategory = category
                         val mappedChip = when (category) {
                             ZettaMediaCategory.MANGA -> "manga"
-                            ZettaMediaCategory.MANHWA -> "manhwa"
+                            ZettaMediaCategory.MANHWA -> "manhwa_group"
                             ZettaMediaCategory.NOVEL -> "novel"
                         }
                         zettaSelectedChip = mappedChip
@@ -283,7 +289,11 @@ class SearchActivity : AppCompatActivity() {
                     page = it.page
                     hasNextPage = it.hasNextPage
                 }
-                val newResults = it.results.distinctBy { m -> m.id }.filter { newItem ->
+                val filteredIncoming = it.results.filter { item ->
+                    (FeatureFlags.ANIME_ENABLED || item.manga != null) &&
+                        item.matchesZettaSearchFilter(zettaSelectedChip)
+                }
+                val newResults = filteredIncoming.distinctBy { m -> m.id }.filter { newItem ->
                     zettaResults.none { oldItem -> oldItem.id == newItem.id }
                 }
                 model.aniMangaSearchResults.results.addAll(newResults)
@@ -318,6 +328,14 @@ class SearchActivity : AppCompatActivity() {
                 "manhua" -> {
                     format = "MANGA"
                     countryOfOrigin = "CN"
+                }
+                "manhwa_group" -> {
+                    format = "MANGA"
+                    countryOfOrigin = if (MediaServiceType.current() == MediaServiceType.MANGABAKA) {
+                        "KR,CN"
+                    } else {
+                        null
+                    }
                 }
                 "novel" -> format = "NOVEL"
                 "releasing" -> status = "RELEASING"

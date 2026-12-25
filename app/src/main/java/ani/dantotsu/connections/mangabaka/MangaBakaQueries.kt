@@ -523,6 +523,12 @@ class MangaBakaQueries {
             tags = tagNames,
             tagsIsSpoiler = tagSpoilers,
             format = mediaType,
+            countryOfOrigin = when (mediaType) {
+                "MANHWA" -> "KR"
+                "MANHUA" -> "CN"
+                "MANGA" -> "JP"
+                else -> null
+            },
             shareLink = canonicalUrl,
             synonyms = ArrayList(synonyms),
             startDate = startDate,

@@ -349,11 +349,17 @@ class HomeFragment : Fragment() {
                     rows[it]?.mediaTick = (rows[it]?.mediaTick ?: 0) + 1
                 }
                 listOf(
+                    ui.recentlyUpdatedMangaRow,
+                    ui.recentlyUpdatedManhwaRow,
+                    ui.recentlyUpdatedNovelRow,
                     ui.trendingRow,
                     ui.trendingMangaRow,
                     ui.trendingManhwaRow,
                     ui.trendingManhuaRow,
                     ui.trendingNovelRow,
+                    ui.topRatedMangaRow,
+                    ui.topRatedManhwaRow,
+                    ui.topRatedNovelRow,
                 ).forEach { it.mediaTick++ }
             }
         }
@@ -384,13 +390,86 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private suspend fun fetchRecentlyUpdated(
+        service: MediaServiceType,
+        mbType: String,
+        anilistCountry: String?,
+        anilistFormat: String,
+        comickCountry: String?,
+        jikanType: String,
+    ): ArrayList<Media> = tryWithSuspend {
+        when (service) {
+            MediaServiceType.MANGABAKA -> MangaBaka.query.getLatestReleases(type = mbType)
+            MediaServiceType.COMICK -> if (anilistFormat == "NOVEL") {
+                arrayListOf()
+            } else {
+                ArrayList(Comick.query.searchManga(limit = 15, sort = "uploaded", country = comickCountry).results)
+            }
+            MediaServiceType.MAL -> ArrayList(
+                MAL.jikan.search(
+                    query = "",
+                    endpoint = "manga",
+                    type = jikanType,
+                    orderBy = "start_date",
+                    sort = "desc",
+                    sfw = !PrefManager.getVal<Boolean>(PrefName.AdultOnly),
+                )?.data?.map { Media(it, false) }.orEmpty()
+            )
+            MediaServiceType.ANILIST -> ArrayList(
+                Anilist.query.searchAniManga(
+                    type = "MANGA",
+                    perPage = 15,
+                    sort = Anilist.sortBy[8], // UPDATED_AT_DESC
+                    countryOfOrigin = anilistCountry,
+                    format = anilistFormat,
+                    adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                )?.results.orEmpty()
+            )
+        }
+    } ?: arrayListOf()
+
+    private suspend fun fetchTopRated(
+        service: MediaServiceType,
+        mbType: String,
+        anilistCountry: String?,
+        anilistFormat: String,
+        comickCountry: String?,
+        malType: String,
+    ): ArrayList<Media> = tryWithSuspend {
+        when (service) {
+            MediaServiceType.MANGABAKA -> MangaBaka.query.getTopRated(type = mbType)
+            MediaServiceType.COMICK -> if (anilistFormat == "NOVEL") {
+                arrayListOf()
+            } else {
+                ArrayList(Comick.query.searchManga(limit = 15, sort = "rating", country = comickCountry).results)
+            }
+            MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking(malType, 15)?.data?.map { Media(it.node, false) }.orEmpty())
+            MediaServiceType.ANILIST -> ArrayList(
+                Anilist.query.searchAniManga(
+                    type = "MANGA",
+                    perPage = 15,
+                    sort = Anilist.sortBy[0], // SCORE_DESC
+                    countryOfOrigin = anilistCountry,
+                    format = anilistFormat,
+                    adultOnly = PrefManager.getVal(PrefName.AdultOnly),
+                )?.results.orEmpty()
+            )
+        }
+    } ?: arrayListOf()
+
     private suspend fun loadDiscoveryRows(forceRefresh: Boolean) = coroutineScope {
         val discoveryRows = listOf(
+            ui.recentlyUpdatedMangaRow,
+            ui.recentlyUpdatedManhwaRow,
+            ui.recentlyUpdatedNovelRow,
             ui.trendingRow,
             ui.trendingMangaRow,
             ui.trendingManhwaRow,
             ui.trendingManhuaRow,
             ui.trendingNovelRow,
+            ui.topRatedMangaRow,
+            ui.topRatedManhwaRow,
+            ui.topRatedNovelRow,
         )
         if (forceRefresh || ui.trendingRow.media.isNullOrEmpty()) {
             withContext(Dispatchers.Main) {
@@ -404,6 +483,24 @@ class HomeFragment : Fragment() {
         }
 
         val service = MediaServiceType.current()
+
+        // Wave 1: Recently Updated (drives the Hero Carousel so it shows latest updates right away)
+        val recentMangaJob = async(Dispatchers.IO) { fetchRecentlyUpdated(service, "manga", "JP", "MANGA", "jp", "manga") }
+        val recentManhwaJob = async(Dispatchers.IO) { fetchRecentlyUpdated(service, "manhwa,manhua", "KR", "MANGA", "kr", "manhwa") }
+        val recentNovelJob = async(Dispatchers.IO) { fetchRecentlyUpdated(service, "novel", null, "NOVEL", null, "lightnovel") }
+
+        val recentManga = recentMangaJob.await()
+        val recentManhwa = recentManhwaJob.await()
+        val recentNovel = recentNovelJob.await()
+
+        withContext(Dispatchers.Main) {
+            if (!viewCreated) return@withContext
+            bindDiscoveryRow(ui.recentlyUpdatedMangaRow, recentManga, "Recently Updated Manga")
+            bindDiscoveryRow(ui.recentlyUpdatedManhwaRow, recentManhwa, "Recently Updated Manhwa")
+            bindDiscoveryRow(ui.recentlyUpdatedNovelRow, recentNovel, "Recently Updated Novels")
+        }
+
+        // Wave 2: Trending (drives the numbered 1 2 3 row) & Popular category rows
         val trendingJob = async(Dispatchers.IO) {
             tryWithSuspend {
                 when (service) {
@@ -414,7 +511,7 @@ class HomeFragment : Fragment() {
                         Anilist.query.searchAniManga(
                             type = "MANGA",
                             perPage = 12,
-                            sort = Anilist.sortBy[2],
+                            sort = Anilist.sortBy[2], // TRENDING_DESC
                             hd = true,
                             adultOnly = PrefManager.getVal(PrefName.AdultOnly),
                         )?.results.orEmpty()
@@ -466,7 +563,9 @@ class HomeFragment : Fragment() {
                     MediaServiceType.MANGABAKA -> ArrayList(
                         MangaBaka.query.searchSeries(limit = 15, sortBy = "popularity_asc", type = "manhua").results
                     )
-                    MediaServiceType.COMICK -> arrayListOf()
+                    MediaServiceType.COMICK -> ArrayList(
+                        Comick.query.searchManga(limit = 15, sort = "follow", country = "cn").results
+                    )
                     MediaServiceType.MAL -> ArrayList(MAL.query.getMangaRanking("manhua", 15)?.data?.map { Media(it.node, false) }.orEmpty())
                     MediaServiceType.ANILIST -> ArrayList(
                         Anilist.query.searchAniManga(
@@ -509,13 +608,31 @@ class HomeFragment : Fragment() {
         withContext(Dispatchers.Main) {
             if (!viewCreated) return@withContext
             bindDiscoveryRow(ui.trendingRow, trending, "Trending")
-            bindDiscoveryRow(ui.trendingMangaRow, manga, "Trending Manga")
-            bindDiscoveryRow(ui.trendingManhwaRow, manhwa, "Trending Manhwa")
+            bindDiscoveryRow(ui.trendingMangaRow, manga, "Popular Manga")
+            bindDiscoveryRow(ui.trendingManhwaRow, manhwa, "Popular Manhwa")
             bindDiscoveryRow(ui.trendingManhuaRow, manhua, "Trending Manhua")
-            bindDiscoveryRow(ui.trendingNovelRow, novel, "Trending Novel")
+            bindDiscoveryRow(ui.trendingNovelRow, novel, "Popular Novels")
+        }
 
-            val anyLoaded = trending.isNotEmpty() || manga.isNotEmpty() || manhwa.isNotEmpty() ||
-                manhua.isNotEmpty() || novel.isNotEmpty()
+        // Wave 3: Top Rated per category (distinct from Trending & Recently Updated)
+        val topMangaJob = async(Dispatchers.IO) { fetchTopRated(service, "manga", "JP", "MANGA", "jp", "manga") }
+        val topManhwaJob = async(Dispatchers.IO) { fetchTopRated(service, "manhwa,manhua", "KR", "MANGA", "kr", "manhwa") }
+        val topNovelJob = async(Dispatchers.IO) { fetchTopRated(service, "novel", null, "NOVEL", null, "novels") }
+
+        val topManga = topMangaJob.await()
+        val topManhwa = topManhwaJob.await()
+        val topNovel = topNovelJob.await()
+
+        withContext(Dispatchers.Main) {
+            if (!viewCreated) return@withContext
+            bindDiscoveryRow(ui.topRatedMangaRow, topManga, "Top Rated Manga")
+            bindDiscoveryRow(ui.topRatedManhwaRow, topManhwa, "Top Rated Manhwa")
+            bindDiscoveryRow(ui.topRatedNovelRow, topNovel, "Top Rated Novels")
+
+            val anyLoaded = recentManga.isNotEmpty() || recentManhwa.isNotEmpty() || recentNovel.isNotEmpty() ||
+                trending.isNotEmpty() || manga.isNotEmpty() || manhwa.isNotEmpty() ||
+                manhua.isNotEmpty() || novel.isNotEmpty() ||
+                topManga.isNotEmpty() || topManhwa.isNotEmpty() || topNovel.isNotEmpty()
             ui.offlineError = if (!anyLoaded) {
                 "Offline or unreachable — showing cached library items only."
             } else {

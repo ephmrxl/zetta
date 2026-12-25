@@ -1333,11 +1333,18 @@ class AnilistSearch : ViewModel() {
     private suspend fun mangaBakaSearch(r: AniMangaSearchResults, page: Int): AniMangaSearchResults {
         val mbSort = when (r.sort) {
             Anilist.sortBy[0] -> "score_desc"
-            Anilist.sortBy[2] -> "latest"
+            Anilist.sortBy[2], Anilist.sortBy[8] -> "latest"
             else -> "popularity_asc"
         }
-        val mbFormat = r.format?.lowercase()?.let {
-            if (it == "novel" || it == "light_novel") "novel" else it
+        val mbFormat = when {
+            r.format.equals("NOVEL", ignoreCase = true) ||
+                r.format.equals("LIGHT_NOVEL", ignoreCase = true) -> "novel"
+            r.countryOfOrigin.equals("KR", ignoreCase = true) -> "manhwa"
+            r.countryOfOrigin.equals("CN", ignoreCase = true) ||
+                r.countryOfOrigin.equals("TW", ignoreCase = true) -> "manhua"
+            r.countryOfOrigin.equals("KR,CN", ignoreCase = true) -> "manhwa,manhua"
+            r.countryOfOrigin.equals("JP", ignoreCase = true) -> "manga"
+            else -> r.format?.lowercase()
         }
         return MangaBaka.query.searchSeries(
             query = r.search,
@@ -1353,15 +1360,16 @@ class AnilistSearch : ViewModel() {
     private suspend fun comickMangaSearch(r: AniMangaSearchResults, page: Int): AniMangaSearchResults {
         val comickSort = when (r.sort) {
             Anilist.sortBy[0] -> "rating"
-            Anilist.sortBy[2] -> "uploaded"
+            Anilist.sortBy[2], Anilist.sortBy[8] -> "uploaded"
             else -> "follow"
         }
+        val singleCountry = r.countryOfOrigin?.lowercase()?.takeUnless { ',' in it }
         return Comick.query.searchManga(
             query = r.search,
             page = page,
             limit = 24,
             sort = comickSort,
-            country = r.countryOfOrigin?.lowercase(),
+            country = singleCountry,
             includeAdult = r.isAdult,
             filter = r.toComickFilter(),
         )

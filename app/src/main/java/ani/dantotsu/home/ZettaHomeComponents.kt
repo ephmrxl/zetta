@@ -818,7 +818,7 @@ private fun ZettaHeroSlide(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    top = topInset + ZettaTokens.Spacing.Md,
+                    top = topInset + ZettaTokens.Spacing.Xl + ZettaTokens.Spacing.Sm,
                     start = ZettaTokens.Spacing.ScreenHorizontal,
                     end = ZettaTokens.Spacing.ScreenHorizontal,
                     bottom = ZettaTokens.Spacing.Lg,
