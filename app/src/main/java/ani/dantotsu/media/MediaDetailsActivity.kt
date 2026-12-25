@@ -309,7 +309,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
         binding.mediaCoverImage.loadMediaCover(media)
         binding.mediaCoverImage.setOnLongClickListener {
-            val coverTitle = getString(R.string.cover, media.userPreferredName)
+            val coverTitle = getString(R.string.cover, media.displayTitle())
             ImageViewDialog.newInstance(this, coverTitle, media.cover)
         }
 
@@ -326,7 +326,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
             }
 
             override fun onLongClick(event: MotionEvent) {
-                val bannerTitle = getString(R.string.banner, media.userPreferredName)
+                val bannerTitle = getString(R.string.banner, media.displayTitle())
                 ImageViewDialog.newInstance(
                     this@MediaDetailsActivity,
                     bannerTitle,
@@ -338,24 +338,24 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         banner.setOnTouchListener { _, motionEvent -> gestureDetector.onTouchEvent(motionEvent); true }
 
         if (PrefManager.getVal(PrefName.Incognito)) {
-            val mediaTitle = "    ${media.userPreferredName}"
+            val mediaTitle = "    ${media.displayTitle()}"
             binding.mediaTitle.text = mediaTitle
             binding.incognito.visibility = View.VISIBLE
         } else {
-            binding.mediaTitle.text = media.userPreferredName
+            binding.mediaTitle.text = media.displayTitle()
         }
         binding.mediaTitle.setOnLongClickListener {
-            copyToClipboard(media.userPreferredName)
+            copyToClipboard(media.displayTitle())
             true
         }
-        binding.mediaTitleCollapse.text = media.userPreferredName
+        binding.mediaTitleCollapse.text = media.displayTitle()
         binding.mediaTitleCollapse.setOnLongClickListener {
-            copyToClipboard(media.userPreferredName)
+            copyToClipboard(media.displayTitle())
             true
         }
         MediaNameFetch.cacheMedia(
             media.id,
-            media.userPreferredName,
+            media.displayTitle(),
             media.cover ?: "",
             "#222222"
         )
@@ -550,7 +550,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, media.shareLink)
                     }
-                    startActivity(Intent.createChooser(shareIntent, media.userPreferredName))
+                    startActivity(Intent.createChooser(shareIntent, media.displayTitle()))
                 }
                 binding.mediaNotify.setOnLongClickListener {
                     openLinkInBrowser(media.shareLink)

@@ -576,8 +576,11 @@ class MediaInfoFragment : Fragment() {
     @Composable
     private fun NameRows(m: Media) {
         Spacer(Modifier.height(16.dp))
-        if (m.name != null) InfoRow(stringResource(R.string.name_romaji), m.nameRomaji, stacked = true, onLongClick = { copyToClipboard(m.nameRomaji) })
-        InfoRow(stringResource(R.string.name), m.name ?: m.nameRomaji, stacked = true, onLongClick = { copyToClipboard(m.name ?: m.nameRomaji) })
+        val englishTitle = m.displayTitle()
+        InfoRow(stringResource(R.string.name), englishTitle, stacked = true, onLongClick = { copyToClipboard(englishTitle) })
+        if (m.nameRomaji.isNotBlank() && !m.nameRomaji.equals(englishTitle, ignoreCase = true)) {
+            InfoRow(stringResource(R.string.name_romaji), m.nameRomaji, stacked = true, onLongClick = { copyToClipboard(m.nameRomaji) })
+        }
     }
 
     /** These two arrive late and faded up into place. */
@@ -875,8 +878,11 @@ class MediaInfoFragment : Fragment() {
             }
         }
         ani.dantotsu.ui.components.SmallCard(containers, title = stringResource(R.string.names)) {
-            if (m.name != null) Name(stringResource(R.string.name_romaji), m.nameRomaji)
-            Name(stringResource(R.string.name), m.name ?: m.nameRomaji)
+            val englishTitle = m.displayTitle()
+            Name(stringResource(R.string.name), englishTitle)
+            if (m.nameRomaji.isNotBlank() && !m.nameRomaji.equals(englishTitle, ignoreCase = true)) {
+                Name(stringResource(R.string.name_romaji), m.nameRomaji)
+            }
             if (m.manga != null && m.synonyms.isNotEmpty()) {
                 Text(stringResource(R.string.synonyms), color = MaterialTheme.colorScheme.onSurfaceVariant, style = label, modifier = Modifier.padding(top = 4.dp))
                 androidx.compose.foundation.layout.FlowRow(

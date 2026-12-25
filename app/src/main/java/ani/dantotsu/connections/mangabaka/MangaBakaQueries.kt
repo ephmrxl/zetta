@@ -529,13 +529,14 @@ class MangaBakaQueries {
 
     private suspend fun mapSeriesObject(mbId: Long, obj: JsonObject, resolveMapperNow: Boolean = false): Media {
         val titles = obj["titles"] as? JsonArray
-        val primaryTitle = extractPrimaryTitle(titles)
-            ?: obj["romanized_title"]?.jsonPrimitive?.contentOrNull()
-            ?: obj["title"]?.jsonPrimitive?.contentOrNull()
+        val romajiTitle = obj["romanized_title"]?.jsonPrimitive?.contentOrNull()?.takeIf { it.isNotBlank() }
+            ?: extractPrimaryTitle(titles)
+            ?: obj["title"]?.jsonPrimitive?.contentOrNull()?.takeIf { it.isNotBlank() }
             ?: "MangaBaka #$mbId"
-        val englishTitle = extractEnglishTitle(titles)
-            ?: obj["title"]?.jsonPrimitive?.contentOrNull()
-            ?: primaryTitle
+        val englishTitle = extractPrimaryEnglishTitle(titles)
+            ?: obj["title"]?.jsonPrimitive?.contentOrNull()?.takeIf { it.isNotBlank() }
+            ?: extractFallbackEnglishTitle(titles)
+            ?: romajiTitle
         // `rating` is the 0..100 average across sources.
         val normalizedScore = obj["rating"]?.jsonPrimitive?.doubleOrNull?.roundToInt()
         val contentRating = obj["content_rating"]?.jsonPrimitive?.contentOrNull()?.lowercase()
@@ -600,11 +601,11 @@ class MangaBakaQueries {
             }
         }
 
-        // Every other title, in any language, as synonyms.
+        // Every other title, in any language, as synonyms (preserves romaji/native for search).
         val synonyms = (titles ?: JsonArray(emptyList())).mapNotNull {
             (it as? JsonObject)?.get("title")?.jsonPrimitive?.contentOrNull()
         }.plus(listOfNotNull(obj["native_title"]?.jsonPrimitive?.contentOrNull()))
-            .filter { it != primaryTitle && it != englishTitle }
+            .filter { it != romajiTitle && it != englishTitle }
             .distinct()
 
         val published = obj["published"] as? JsonObject
@@ -623,7 +624,7 @@ class MangaBakaQueries {
             idAnilist = resolvedAlId,
             origin = MediaServiceType.MANGABAKA.id,
             name = englishTitle,
-            nameRomaji = primaryTitle,
+            nameRomaji = romajiTitle,
             userPreferredName = englishTitle,
             cover = coverUrl,
             isAdult = isAdult,
@@ -681,12 +682,40 @@ class MangaBakaQueries {
         }
     }
 
-    private fun extractEnglishTitle(titles: JsonArray?): String? {
+    private fun JsonObject.isEnglishLanguage(): Boolean {
+        val lang = this["language"]?.jsonPrimitive?.contentOrNull()?.lowercase() ?: return false
+        return lang == "en" || lang.startsWith("en-")
+    }
+
+    private fun JsonObject.hasOfficialTrait(): Boolean =
+        (this["traits"] as? JsonArray)?.any {
+            (it as? JsonPrimitive)?.contentOrNull()?.equals("official", ignoreCase = true) == true
+        } == true
+
+    /**
+     * Picks the primary/official English title from MangaBaka's `titles` array.
+     * MangaBaka sorts `titles` alphabetically, so non-primary romanized aliases
+     * (e.g. "Hwasan Gwihwan") can appear before the official primary English title.
+     */
+    private fun extractPrimaryEnglishTitle(titles: JsonArray?): String? {
+        if (titles == null) return null
+        val enEntries = titles.mapNotNull { item ->
+            val t = item as? JsonObject ?: return@mapNotNull null
+            val title = t["title"]?.jsonPrimitive?.contentOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (!t.isEnglishLanguage()) return@mapNotNull null
+            Triple(t["is_primary"]?.jsonPrimitive?.booleanOrNull == true, t.hasOfficialTrait(), title)
+        }
+        return enEntries.firstOrNull { (isPrimary, isOfficial, _) -> isPrimary && isOfficial }?.third
+            ?: enEntries.firstOrNull { (isPrimary, _, _) -> isPrimary }?.third
+            ?: enEntries.firstOrNull { (_, isOfficial, _) -> isOfficial }?.third
+    }
+
+    private fun extractFallbackEnglishTitle(titles: JsonArray?): String? {
         if (titles == null) return null
         return titles.firstNotNullOfOrNull { item ->
             val t = item as? JsonObject ?: return@firstNotNullOfOrNull null
-            if (t["language"]?.jsonPrimitive?.contentOrNull() == "en") {
-                t["title"]?.jsonPrimitive?.contentOrNull()
+            if (t.isEnglishLanguage()) {
+                t["title"]?.jsonPrimitive?.contentOrNull()?.takeIf { it.isNotBlank() }
             } else {
                 null
             }

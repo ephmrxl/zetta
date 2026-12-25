@@ -823,13 +823,13 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(topBarHeight + 28.dp)
+                        .height(topBarHeight + 40.dp)
                         .align(Alignment.TopCenter)
                         .zIndex(1.5f)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to bgColor.copy(alpha = 0.88f),
-                                0.58f to bgColor.copy(alpha = 0.52f),
+                                0.0f to bgColor.copy(alpha = 0.90f),
+                                0.62f to bgColor.copy(alpha = 0.56f),
                                 1.0f to Color.Transparent,
                             ),
                         ),

@@ -324,7 +324,7 @@ private fun CompactSkeletonText() {
 @Composable
 private fun CompactCardText(media: Media, fav: Boolean, showCalendarStreams: Boolean) {
     Text(
-        media.userPreferredName,
+        media.displayTitle(),
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -416,7 +416,7 @@ fun MediaLargeCard(
                 }
                 Column(Modifier.align(Alignment.Bottom).padding(MaterialTheme.padding.small)) {
                     Text(
-                        media.userPreferredName,
+                        media.displayTitle(),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,

@@ -732,8 +732,17 @@ data class Media(
         }
     }
 
-    fun mainName() = name ?: nameMAL ?: nameRomaji
-    fun mangaName() = if (countryOfOrigin != "JP") mainName() else nameRomaji
+    /**
+     * Globally preferred display title: English (`name`) -> Romaji (`nameRomaji`) -> `userPreferredName`.
+     * Keeps `nameRomaji` and `synonyms` intact on the model for search matching.
+     */
+    fun displayTitle(): String =
+        name?.takeIf { it.isNotBlank() && it != "null" }
+            ?: nameRomaji.takeIf { it.isNotBlank() && it != "null" }
+            ?: userPreferredName
+
+    fun mainName() = displayTitle()
+    fun mangaName() = displayTitle()
 }
 
 

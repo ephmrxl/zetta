@@ -297,7 +297,7 @@ internal fun ZettaPosterCard(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = media.userPreferredName,
+            text = media.displayTitle(),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -392,7 +392,7 @@ internal fun ZettaContinueCard(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = media.userPreferredName,
+            text = media.displayTitle(),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -512,7 +512,7 @@ internal fun ZettaRankedTrendingCard(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = media.userPreferredName,
+            text = media.displayTitle(),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -821,7 +821,7 @@ private fun ZettaHeroSlide(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    top = topInset + ZettaTokens.Spacing.Xl + ZettaTokens.Spacing.Sm,
+                    top = topInset + ZettaTokens.Spacing.Xl + ZettaTokens.Spacing.Lg,
                     start = ZettaTokens.Spacing.ScreenHorizontal,
                     end = ZettaTokens.Spacing.ScreenHorizontal,
                     bottom = ZettaTokens.Spacing.Lg,
@@ -978,7 +978,7 @@ private fun ZettaHeroTitle(media: Media) {
         )
     } else {
         Text(
-            text = media.userPreferredName,
+            text = media.displayTitle(),
             style = MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,

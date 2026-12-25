@@ -812,7 +812,7 @@ class MangaFragment : Fragment() {
         assignMediaTarget?.let { target ->
             AlertDialog(
                 onDismissRequest = { assignMediaTarget = null },
-                title = { Text(target.userPreferredName, maxLines = 1) },
+                title = { Text(target.displayTitle(), maxLines = 1) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (customCategories.isEmpty()) {
