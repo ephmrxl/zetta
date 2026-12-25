@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SearchActivity : AppCompatActivity() {
-    private lateinit var recycler: RecyclerView
+    private lateinit var searchRecycler: RecyclerView
     private val scope = lifecycleScope
     val model: AnilistSearch by viewModels()
 
@@ -366,16 +366,16 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun initLegacySupportingSearch(intent: Intent) {
-        recycler = RecyclerView(this).apply {
+        searchRecycler = RecyclerView(this).apply {
             clipToPadding = false
             val side = 16f.px
             setPaddingRelative(side, 0, side, 128f.px)
         }
-        setContent { DantotsuTheme { AndroidView({ recycler }, Modifier.fillMaxSize()) } }
+        setContent { DantotsuTheme { AndroidView({ searchRecycler }, Modifier.fillMaxSize()) } }
         initActivity(this)
         screenWidth = resources.displayMetrics.run { widthPixels / density }
 
-        recycler.updatePaddingRelative(
+        searchRecycler.updatePaddingRelative(
             top = statusBarHeight,
             bottom = navBarHeight + 80f.px
         )
@@ -408,10 +408,10 @@ class SearchActivity : AppCompatActivity() {
             else -> ConcatAdapter(headerAdaptor, mediaAdaptor, progressAdapter)
         }
 
-        recycler.layoutManager = gridLayoutManager
-        recycler.adapter = concatAdapter
+        searchRecycler.layoutManager = gridLayoutManager
+        searchRecycler.adapter = concatAdapter
 
-        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        searchRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(v: RecyclerView, dx: Int, dy: Int) {
                 if (!v.canScrollVertically(1)) {
                     if (model.hasNextPage(searchType) && model.resultsIsNotEmpty(searchType) && !loading) {
@@ -492,7 +492,7 @@ class SearchActivity : AppCompatActivity() {
             else -> Unit
         }
 
-        recycler.post { runInitialSearchActions(notSet) }
+        searchRecycler.post { runInitialSearchActions(notSet) }
     }
 
     fun emptyMediaAdapter() {
@@ -538,7 +538,7 @@ class SearchActivity : AppCompatActivity() {
         headerAdaptor.setHistoryVisibility(false)
         val size = model.size(searchType)
         model.clearResults(searchType)
-        recycler.post {
+        searchRecycler.post {
             when (searchType) {
                 SearchType.CHARACTER -> characterAdaptor.notifyItemRangeRemoved(0, size)
                 SearchType.STUDIO -> studioAdaptor.notifyItemRangeRemoved(0, size)
@@ -589,15 +589,15 @@ class SearchActivity : AppCompatActivity() {
             headerAdaptor.addHistory()
         }
         super.onPause()
-        if (!useZettaSearch && this::recycler.isInitialized) {
-            state = recycler.layoutManager?.onSaveInstanceState()
+        if (!useZettaSearch && this::searchRecycler.isInitialized) {
+            state = searchRecycler.layoutManager?.onSaveInstanceState()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (!useZettaSearch && this::recycler.isInitialized) {
-            recycler.layoutManager?.onRestoreInstanceState(state)
+        if (!useZettaSearch && this::searchRecycler.isInitialized) {
+            searchRecycler.layoutManager?.onRestoreInstanceState(state)
         }
     }
 

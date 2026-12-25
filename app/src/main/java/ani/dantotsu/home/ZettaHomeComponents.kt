@@ -43,7 +43,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -268,7 +267,6 @@ internal fun ZettaPosterCard(
             NetworkImage(
                 url = media.cover,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
             )
             if (releasing) {
                 ZettaReleasingDot(
@@ -353,7 +351,6 @@ internal fun ZettaContinueCard(
             NetworkImage(
                 url = media.cover,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
             )
             if (releasing) {
                 ZettaReleasingDot(
@@ -482,7 +479,6 @@ internal fun ZettaRankedTrendingCard(
                 NetworkImage(
                     url = media.cover,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
                 )
                 if (releasing) {
                     ZettaReleasingDot(
