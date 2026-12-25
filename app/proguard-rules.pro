@@ -179,10 +179,14 @@
 -dontwarn ca.mpreg.webgpuviewer.**
 
 #############################################
-# ML Kit Text Recognition
+# ML Kit Text Recognition & Firebase Components
 #############################################
--keep class com.google.mlkit.vision.** { *; }
--dontwarn com.google.mlkit.vision.**
+# ML Kit & Firebase Components (prevent R8 from stripping MlKitInitProvider dependencies)
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-dontwarn com.google.mlkit.**
 -keep class com.google.android.gms.internal.mlkit_vision_text** { *; }
 -dontwarn com.google.android.gms.internal.mlkit_vision_text**
 
