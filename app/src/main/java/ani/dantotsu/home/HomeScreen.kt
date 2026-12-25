@@ -73,6 +73,8 @@ import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaAdaptor
 import ani.dantotsu.media.MediaListDialogSmallFragment
 import ani.dantotsu.others.SkeletonView
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.ui.components.AppPullToRefreshBox
 import ani.dantotsu.ui.components.ProgressSpinner
 import ani.dantotsu.ui.components.ZettaFloatingCategoryBar
@@ -414,28 +416,9 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val recommendedRow = state.rows.getOrNull(6)
 
     var selectedCategory by rememberSaveable { mutableStateOf(ZettaMediaCategory.MANGA) }
+    val allowAdult = remember { PrefManager.getVal<Boolean>(PrefName.AdultOnly) }
 
-    // 1. Recently Updated (feeds the Hero Carousel for the selected category)
-    val recentTick = state.recentlyUpdatedMangaRow.mediaTick +
-        state.recentlyUpdatedManhwaRow.mediaTick +
-        state.recentlyUpdatedNovelRow.mediaTick
-    val filteredRecentlyUpdated = remember(
-        state.recentlyUpdatedMangaRow.media,
-        state.recentlyUpdatedManhwaRow.media,
-        state.recentlyUpdatedNovelRow.media,
-        recentTick,
-        selectedCategory,
-    ) {
-        when (selectedCategory) {
-            ZettaMediaCategory.MANGA -> state.recentlyUpdatedMangaRow.media.orEmpty()
-            ZettaMediaCategory.MANHWA -> state.recentlyUpdatedManhwaRow.media.orEmpty()
-            ZettaMediaCategory.NOVEL -> state.recentlyUpdatedNovelRow.media.orEmpty()
-        }
-            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
-            .distinctBy { it.id }
-    }
-
-    // 2. Trending (feeds the numbered 1 2 3 row for the selected category)
+    // 1. Trending (feeds the numbered 1 2 3 row & empty-library fallback for the Hero Carousel)
     val trendingTick = state.trendingRow.mediaTick +
         state.trendingMangaRow.mediaTick +
         state.trendingManhwaRow.mediaTick +
@@ -449,6 +432,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
         state.trendingNovelRow.media,
         trendingTick,
         selectedCategory,
+        allowAdult,
     ) {
         when (selectedCategory) {
             ZettaMediaCategory.MANGA -> (
@@ -465,16 +449,16 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                     state.trendingRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.NOVEL) }
                 ).distinctBy { it.id }
         }
-            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) && (allowAdult || !it.isAdult) }
     }
 
-    // 3. Continue Reading (filtered to the selected category; hidden if empty)
+    // 2. Continue Reading (filtered to the selected category; hidden if empty)
     val continueTick = continueReadingRow?.mediaTick ?: 0
     val filteredContinue = remember(continueReadingRow?.media, continueTick, selectedCategory) {
         continueReadingRow?.media.orEmpty().filter { it.matchesZettaCategory(selectedCategory) }
     }
 
-    // 4. Following rows: deduplicated against Trending so consecutive rows don't repeat the same cards
+    // 3. Following rows: deduplicated against Trending so consecutive rows don't repeat the same cards
     val trendingIds = remember(filteredTrending) { filteredTrending.mapTo(mutableSetOf()) { it.id } }
 
     val topRatedRow = when (selectedCategory) {
@@ -515,22 +499,49 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
         recommendedRow?.media.orEmpty().filter { it.matchesZettaCategory(selectedCategory) }
     }
 
-    // Hero Carousel: Recently Updated for selected category (falls back to Trending only if Recently Updated is empty)
-    val heroItems = remember(filteredRecentlyUpdated, filteredTrending, selectedCategory) {
-        val source = filteredRecentlyUpdated.ifEmpty { filteredTrending }
-        source
-            .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+    // Hero Carousel: strictly Library items (Continue Reading, Planned, Favorites) for the selected category,
+    // sorted by most recently updated (stable order preserves Continue Reading first when timestamps are absent).
+    // Falls back smoothly to the selected category's Trending list when the user has no Library items yet.
+    val libraryHeroItems = remember(
+        continueReadingRow?.media,
+        continueTick,
+        plannedMangaRow?.media,
+        plannedMangaRow?.mediaTick,
+        favMangaRow?.media,
+        favMangaRow?.mediaTick,
+        selectedCategory,
+        allowAdult,
+    ) {
+        val combined = buildList {
+            addAll(continueReadingRow?.media.orEmpty())
+            addAll(favMangaRow?.media.orEmpty())
+            addAll(plannedMangaRow?.media.orEmpty())
+        }
+        combined
+            .filter {
+                !it.isSkeleton &&
+                    (FeatureFlags.ANIME_ENABLED || it.manga != null) &&
+                    (allowAdult || !it.isAdult) &&
+                    it.matchesZettaCategory(selectedCategory)
+            }
             .distinctBy { it.id }
-            .take(6)
+            .sortedByDescending { it.userUpdatedAt ?: 0L }
+            .take(8)
+    }
+
+    val heroItems = remember(libraryHeroItems, filteredTrending, allowAdult) {
+        libraryHeroItems.ifEmpty {
+            filteredTrending
+                .filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) && (allowAdult || !it.isAdult) }
+                .distinctBy { it.id }
+                .take(6)
+        }
     }
     val hasHero = heroItems.isNotEmpty()
     val context = LocalContext.current
     val bgColor = MaterialTheme.colorScheme.background
 
-    val allDiscoveryEmpty = !state.recentlyUpdatedMangaRow.loading &&
-        !state.recentlyUpdatedManhwaRow.loading &&
-        !state.recentlyUpdatedNovelRow.loading &&
-        !state.trendingRow.loading &&
+    val allDiscoveryEmpty = !state.trendingRow.loading &&
         !state.trendingMangaRow.loading &&
         !state.trendingManhwaRow.loading &&
         !state.trendingManhuaRow.loading &&
@@ -538,7 +549,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
         !state.topRatedMangaRow.loading &&
         !state.topRatedManhwaRow.loading &&
         !state.topRatedNovelRow.loading &&
-        filteredRecentlyUpdated.isEmpty() &&
+        heroItems.isEmpty() &&
         filteredTrending.isEmpty() &&
         filteredContinue.isEmpty() &&
         filteredTopRated.isEmpty() &&
