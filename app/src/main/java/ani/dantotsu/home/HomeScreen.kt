@@ -175,30 +175,6 @@ class HomeScreenState(hiddenTitle: String) {
 }
 
 /** The unread count on the avatar, centred in its red dot. */
-@Composable
-fun NotificationBadge(count: Int, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(Color(0xFFC6140A)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            count.toString(),
-            color = Color(0xFFF3F3F3),
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            style = TextStyle(
-                fontFamily = PoppinsFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp,
-                lineHeight = 11.sp,
-                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-            ),
-        )
-    }
-}
 
 @Composable
 internal fun StatusSection(state: HomeScreenState, visible: Boolean) {
