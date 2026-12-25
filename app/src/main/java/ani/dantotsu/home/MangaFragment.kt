@@ -20,10 +20,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -135,6 +139,10 @@ class MangaFragment : Fragment() {
     private var savedLoading by mutableStateOf(true)
     private var savedError by mutableStateOf<String?>(null)
     private var selectedSavedFilterId by mutableStateOf("all")
+    private var customCategories by mutableStateOf<Map<String, List<Int>>>(emptyMap())
+    private var showNewCategoryDialog by mutableStateOf(false)
+    private var manageCategoryName by mutableStateOf<String?>(null)
+    private var assignMediaTarget by mutableStateOf<Media?>(null)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -160,6 +168,7 @@ class MangaFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         includeOnList = PrefManager.getVal(PrefName.PopularMangaList)
         isGridView = PrefManager.getVal(PrefName.ListGrid)
+        customCategories = LibraryCategoriesStore.load()
 
         if (model.notSet) {
             model.notSet = false
@@ -350,6 +359,11 @@ class MangaFragment : Fragment() {
 
     private fun filterSavedItems(): List<Media> {
         val all = savedMap.values.flatten().distinctBy { it.id }
+        if (selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX)) {
+            val catName = selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)
+            val ids = customCategories[catName]?.toSet() ?: return emptyList()
+            return all.filter { it.id in ids }
+        }
         return when (selectedSavedFilterId) {
             "reading" -> (savedMap["Reading"].orEmpty() + savedMap["Repeating"].orEmpty() + savedMap["Rereading"].orEmpty()).distinctBy { it.id }
             "completed" -> savedMap["Completed"].orEmpty().distinctBy { it.id }
@@ -378,7 +392,7 @@ class MangaFragment : Fragment() {
             }
         }
 
-        val savedFilters = remember(selectedSavedFilterId, isNovel) {
+        val savedFilters = remember(selectedSavedFilterId, isNovel, customCategories) {
             buildList {
                 add(ZettaFilterChipItem("all", "All", selectedSavedFilterId == "all"))
                 add(ZettaFilterChipItem("reading", "Reading", selectedSavedFilterId == "reading"))
@@ -388,6 +402,10 @@ class MangaFragment : Fragment() {
                 if (!isNovel) {
                     add(ZettaFilterChipItem("manga", "Manga", selectedSavedFilterId == "manga"))
                     add(ZettaFilterChipItem("novel", "Novel", selectedSavedFilterId == "novel"))
+                }
+                customCategories.keys.forEach { name ->
+                    val id = "$CUSTOM_CAT_PREFIX$name"
+                    add(ZettaFilterChipItem(id, name, selectedSavedFilterId == id))
                 }
             }
         }
@@ -404,7 +422,7 @@ class MangaFragment : Fragment() {
             }
         }
 
-        val savedItems by remember(savedMap, selectedSavedFilterId, idMapperTick) {
+        val savedItems by remember(savedMap, selectedSavedFilterId, customCategories, idMapperTick) {
             derivedStateOf { filterSavedItems() }
         }
 
@@ -475,6 +493,32 @@ class MangaFragment : Fragment() {
                 topBarActions = topBarActions,
                 filters = savedFilters,
                 onFilterClick = { chip -> selectedSavedFilterId = chip.id },
+                onFilterLongClick = { chip ->
+                    if (chip.id.startsWith(CUSTOM_CAT_PREFIX)) {
+                        manageCategoryName = chip.id.removePrefix(CUSTOM_CAT_PREFIX)
+                    }
+                },
+                trailingFilterContent = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = ZettaTokens.Shapes.Pill,
+                        modifier = Modifier
+                            .clip(ZettaTokens.Shapes.Pill)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                ZettaTokens.Shapes.Pill,
+                            )
+                            .clickable { showNewCategoryDialog = true },
+                    ) {
+                        Text(
+                            text = "+",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                },
                 isLoading = savedLoading,
                 isRefreshing = isRefreshing,
                 onRefresh = {
@@ -486,6 +530,8 @@ class MangaFragment : Fragment() {
                 onRetry = { loadSavedLibrary() },
                 emptyMessage = if (selectedSavedFilterId == "all") {
                     "No saved titles yet. Switch to Cloud to discover manga and novels."
+                } else if (selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX)) {
+                    "No titles in \"${selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)}\". Long-press a saved title to add it here."
                 } else {
                     "No saved titles match this filter."
                 },
@@ -499,9 +545,8 @@ class MangaFragment : Fragment() {
                 headerContent = { modeToggle() },
                 onItemClick = { media -> openZettaMediaDetails(context, media) },
                 onItemLongClick = { media ->
-                    val fm = activity?.supportFragmentManager
-                    if (fm != null && !media.isSkeleton && fm.findFragmentByTag("list") == null) {
-                        MediaListDialogSmallFragment.newInstance(media).show(fm, "list")
+                    if (!media.isSkeleton) {
+                        assignMediaTarget = media
                     }
                 },
                 listItemContent = { media ->
@@ -645,6 +690,158 @@ class MangaFragment : Fragment() {
                 },
             )
         }
+
+        if (showNewCategoryDialog) {
+            var draft by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showNewCategoryDialog = false },
+                title = { Text("New Category") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            singleLine = true,
+                            label = { Text("Category name") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (customCategories.isNotEmpty()) {
+                            Text(
+                                text = "Tip: Long-press a custom category chip to rename or delete it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val trimmed = draft.trim()
+                            if (trimmed.isNotEmpty()) {
+                                customCategories = LibraryCategoriesStore.create(trimmed)
+                                selectedSavedFilterId = "$CUSTOM_CAT_PREFIX$trimmed"
+                            }
+                            showNewCategoryDialog = false
+                        },
+                    ) { Text("Create") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showNewCategoryDialog = false }) { Text("Cancel") }
+                },
+            )
+        }
+
+        manageCategoryName?.let { currentName ->
+            var renameDraft by remember(currentName) { mutableStateOf(currentName) }
+            AlertDialog(
+                onDismissRequest = { manageCategoryName = null },
+                title = { Text("Manage Category") },
+                text = {
+                    OutlinedTextField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it },
+                        singleLine = true,
+                        label = { Text("Rename category") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                customCategories = LibraryCategoriesStore.delete(currentName)
+                                if (selectedSavedFilterId == "$CUSTOM_CAT_PREFIX$currentName") {
+                                    selectedSavedFilterId = "all"
+                                }
+                                manageCategoryName = null
+                            },
+                        ) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(
+                            onClick = {
+                                val trimmed = renameDraft.trim()
+                                if (trimmed.isNotEmpty() && trimmed != currentName) {
+                                    customCategories = LibraryCategoriesStore.rename(currentName, trimmed)
+                                    if (selectedSavedFilterId == "$CUSTOM_CAT_PREFIX$currentName") {
+                                        selectedSavedFilterId = "$CUSTOM_CAT_PREFIX$trimmed"
+                                    }
+                                }
+                                manageCategoryName = null
+                            },
+                        ) { Text("Save") }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { manageCategoryName = null }) { Text("Cancel") }
+                },
+            )
+        }
+
+        assignMediaTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { assignMediaTarget = null },
+                title = { Text(target.userPreferredName, maxLines = 1) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (customCategories.isEmpty()) {
+                            Text(
+                                text = "No custom categories yet. Create one to organize your saved titles.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            customCategories.forEach { (catName, ids) ->
+                                val checked = target.id in ids
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(ZettaTokens.Shapes.Chip)
+                                        .clickable {
+                                            customCategories = LibraryCategoriesStore.toggleMedia(catName, target.id)
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = {
+                                            customCategories = LibraryCategoriesStore.toggleMedia(catName, target.id)
+                                        },
+                                    )
+                                    Text(
+                                        text = catName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                assignMediaTarget = null
+                                showNewCategoryDialog = true
+                            },
+                        ) { Text("+ New Category") }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { assignMediaTarget = null }) { Text("Done") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            val fm = activity?.supportFragmentManager
+                            assignMediaTarget = null
+                            if (fm != null && fm.findFragmentByTag("list") == null) {
+                                MediaListDialogSmallFragment.newInstance(target).show(fm, "list")
+                            }
+                        },
+                    ) { Text("Edit List Status") }
+                },
+            )
+        }
     }
 
     @Composable
@@ -725,6 +922,7 @@ class MangaFragment : Fragment() {
 
     companion object {
         private const val ARG_IS_NOVEL = "is_novel"
+        private const val CUSTOM_CAT_PREFIX = "cat:"
 
         fun newInstance(isNovel: Boolean = false): MangaFragment {
             return MangaFragment().apply {

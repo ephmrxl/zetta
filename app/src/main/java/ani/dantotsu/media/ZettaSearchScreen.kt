@@ -38,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ani.dantotsu.R
 import ani.dantotsu.ui.components.ZettaFilterChipItem
+import ani.dantotsu.ui.components.ZettaFloatingCategoryBar
+import ani.dantotsu.ui.components.ZettaMediaCategory
 import ani.dantotsu.ui.components.ZettaMediaGridScreen
 import ani.dantotsu.ui.design.ZettaTokens
 
@@ -63,6 +65,8 @@ fun ZettaSearchScreen(
     items: List<Media>,
     filters: List<ZettaFilterChipItem>,
     onFilterClick: (ZettaFilterChipItem) -> Unit,
+    selectedCategory: ZettaMediaCategory,
+    onCategorySelect: (ZettaMediaCategory) -> Unit,
     sectionTitle: String,
     sourceLabel: String? = null,
     isLoading: Boolean,
@@ -104,6 +108,12 @@ fun ZettaSearchScreen(
         gridState = gridState,
         filters = filters,
         onFilterClick = onFilterClick,
+        floatingBottomOverlay = {
+            ZettaFloatingCategoryBar(
+                selected = selectedCategory,
+                onSelect = onCategorySelect,
+            )
+        },
         isLoading = isLoading,
         isLoadingMore = isLoadingMore,
         hasNextPage = hasNextPage,

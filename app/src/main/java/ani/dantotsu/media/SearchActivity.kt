@@ -43,6 +43,7 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.ui.components.ZettaFilterChipItem
+import ani.dantotsu.ui.components.ZettaMediaCategory
 import ani.dantotsu.ui.theme.DantotsuTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,6 +88,7 @@ class SearchActivity : AppCompatActivity() {
     private var zettaError by mutableStateOf<String?>(null)
     private var zettaFilterTick by mutableIntStateOf(0)
     private var zettaSelectedChip by mutableStateOf("all")
+    private var zettaCategory by mutableStateOf(ZettaMediaCategory.MANGA)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +123,11 @@ class SearchActivity : AppCompatActivity() {
             model.aniMangaSearchResults.status.equals("FINISHED", ignoreCase = true) -> "completed"
             model.aniMangaSearchResults.sort == Anilist.sortBy[0] -> "score"
             else -> "all"
+        }
+        zettaCategory = when (zettaSelectedChip) {
+            "novel" -> ZettaMediaCategory.NOVEL
+            "manhwa", "manhua" -> ZettaMediaCategory.MANHWA
+            else -> ZettaMediaCategory.MANGA
         }
         loadZettaHistory()
         updateChips = {
@@ -209,7 +216,24 @@ class SearchActivity : AppCompatActivity() {
                     filters = filters,
                     onFilterClick = { chip ->
                         zettaSelectedChip = chip.id
+                        when (chip.id) {
+                            "novel" -> zettaCategory = ZettaMediaCategory.NOVEL
+                            "manhwa", "manhua" -> zettaCategory = ZettaMediaCategory.MANHWA
+                            "manga", "all" -> zettaCategory = ZettaMediaCategory.MANGA
+                        }
                         applyZettaChipFilter(chip.id)
+                        triggerZettaSearch(debounced = false)
+                    },
+                    selectedCategory = zettaCategory,
+                    onCategorySelect = { category ->
+                        zettaCategory = category
+                        val mappedChip = when (category) {
+                            ZettaMediaCategory.MANGA -> "manga"
+                            ZettaMediaCategory.MANHWA -> "manhwa"
+                            ZettaMediaCategory.NOVEL -> "novel"
+                        }
+                        zettaSelectedChip = mappedChip
+                        applyZettaChipFilter(mappedChip)
                         triggerZettaSearch(debounced = false)
                     },
                     sectionTitle = sectionTitle,

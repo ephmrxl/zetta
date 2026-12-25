@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,9 @@ fun ZettaMediaGridScreen(
     gridState: LazyGridState = rememberLazyGridState(),
     filters: List<ZettaFilterChipItem> = emptyList(),
     onFilterClick: ((ZettaFilterChipItem) -> Unit)? = null,
+    onFilterLongClick: ((ZettaFilterChipItem) -> Unit)? = null,
+    trailingFilterContent: (@Composable () -> Unit)? = null,
+    floatingBottomOverlay: (@Composable () -> Unit)? = null,
     isLoading: Boolean = false,
     isLoadingMore: Boolean = false,
     isRefreshing: Boolean = false,
@@ -134,13 +138,15 @@ fun ZettaMediaGridScreen(
     } else {
         statusBarTop
     }
+    val overlayExtra = if (floatingBottomOverlay != null) 56.dp else 0.dp
     val bottomPadding = if (includeBottomNavPadding) {
         ZettaTokens.Spacing.NavBarHeight +
             ZettaTokens.Spacing.NavBarBottomPadding * 2 +
             navBarBottom +
-            ZettaTokens.Spacing.Xl
+            ZettaTokens.Spacing.Xl +
+            overlayExtra
     } else {
-        navBarBottom + ZettaTokens.Spacing.Xl
+        navBarBottom + ZettaTokens.Spacing.Xl + overlayExtra
     }
 
     val isScrolled by remember {
@@ -194,7 +200,7 @@ fun ZettaMediaGridScreen(
                     }
                 }
 
-                if (filters.isNotEmpty() && onFilterClick != null) {
+                if ((filters.isNotEmpty() || trailingFilterContent != null) && onFilterClick != null) {
                     item(
                         key = "zetta_grid_filters",
                         span = { GridItemSpan(safeColumns) },
@@ -202,6 +208,8 @@ fun ZettaMediaGridScreen(
                         ZettaFilterChipRow(
                             filters = filters,
                             onFilterClick = onFilterClick,
+                            onFilterLongClick = onFilterLongClick,
+                            trailingContent = trailingFilterContent,
                         )
                     }
                 }
@@ -314,6 +322,20 @@ fun ZettaMediaGridScreen(
                     actions = topBarActions,
                 )
             }
+
+            if (floatingBottomOverlay != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(3f)
+                        .padding(
+                            bottom = navBarBottom + ZettaTokens.Spacing.NavBarBottomPadding,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    floatingBottomOverlay()
+                }
+            }
         }
     }
 
@@ -330,16 +352,20 @@ fun ZettaMediaGridScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ZettaFilterChipRow(
     filters: List<ZettaFilterChipItem>,
     onFilterClick: (ZettaFilterChipItem) -> Unit,
     modifier: Modifier = Modifier,
+    onFilterLongClick: ((ZettaFilterChipItem) -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
         contentPadding = PaddingValues(vertical = ZettaTokens.Spacing.Xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         items(items = filters, key = { it.id }) { chip ->
             val containerColor = if (chip.selected) {
@@ -363,7 +389,12 @@ internal fun ZettaFilterChipRow(
                 modifier = Modifier
                     .clip(ZettaTokens.Shapes.Pill)
                     .border(1.dp, borderColor, ZettaTokens.Shapes.Pill)
-                    .clickable { onFilterClick(chip) },
+                    .combinedClickable(
+                        onClick = { onFilterClick(chip) },
+                        onLongClick = if (onFilterLongClick != null) {
+                            { onFilterLongClick(chip) }
+                        } else null,
+                    ),
             ) {
                 Text(
                     text = chip.label,
@@ -374,6 +405,11 @@ internal fun ZettaFilterChipRow(
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 )
+            }
+        }
+        if (trailingContent != null) {
+            item(key = "zetta_grid_filter_trailing") {
+                trailingContent()
             }
         }
     }

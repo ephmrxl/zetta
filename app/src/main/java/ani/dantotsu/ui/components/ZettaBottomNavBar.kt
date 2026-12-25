@@ -79,15 +79,17 @@ fun ZettaBottomNavBar(
         label = "zetta_nav_height",
     )
 
-    val horizontalPadding = 6.dp
+    val horizontalPadding = 4.dp
     val verticalPadding = 6.dp
+    val activeWeight = 1.45f
+    val inactiveWeight = 0.85f
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(
-                horizontal = ZettaTokens.Spacing.Lg,
+                horizontal = ZettaTokens.Spacing.Md,
                 vertical = ZettaTokens.Spacing.NavBarBottomPadding,
             ),
         contentAlignment = Alignment.Center,
@@ -110,9 +112,28 @@ fun ZettaBottomNavBar(
                     .fillMaxSize()
                     .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             ) {
-                val itemWidth = maxWidth / safeTabs.size
+                val totalWeight = if (compact || safeTabs.size <= 1) {
+                    safeTabs.size.toFloat()
+                } else {
+                    activeWeight + inactiveWeight * (safeTabs.size - 1)
+                }
+                val unitWidth = maxWidth / totalWeight
+                val targetCapsuleWidth = if (compact) unitWidth else unitWidth * activeWeight
+                val targetCapsuleOffset = if (compact) {
+                    unitWidth * selectedIndex
+                } else {
+                    unitWidth * inactiveWeight * selectedIndex
+                }
+                val capsuleWidth by animateDpAsState(
+                    targetValue = targetCapsuleWidth,
+                    animationSpec = spring(
+                        dampingRatio = ZettaTokens.Motion.NavCapsuleDampingRatio,
+                        stiffness = ZettaTokens.Motion.NavCapsuleStiffness,
+                    ),
+                    label = "zetta_nav_capsule_width",
+                )
                 val capsuleOffset by animateDpAsState(
-                    targetValue = itemWidth * selectedIndex,
+                    targetValue = targetCapsuleOffset,
                     animationSpec = spring(
                         dampingRatio = ZettaTokens.Motion.NavCapsuleDampingRatio,
                         stiffness = ZettaTokens.Motion.NavCapsuleStiffness,
@@ -124,7 +145,7 @@ fun ZettaBottomNavBar(
                 Box(
                     modifier = Modifier
                         .offset(x = capsuleOffset)
-                        .width(itemWidth)
+                        .width(capsuleWidth)
                         .fillMaxHeight()
                         .clip(ZettaTokens.Shapes.Pill)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
@@ -136,13 +157,14 @@ fun ZettaBottomNavBar(
                 ) {
                     safeTabs.forEach { tab ->
                         val isSelected = tab == selectedTab
+                        val itemWeight = if (compact) 1f else if (isSelected) activeWeight else inactiveWeight
                         ZettaNavBarItem(
                             tab = tab,
                             selected = isSelected,
                             compact = compact,
                             onClick = { onTabSelected(tab) },
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(itemWeight)
                                 .fillMaxHeight(),
                         )
                     }
@@ -185,7 +207,7 @@ private fun ZettaNavBarItem(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -193,7 +215,7 @@ private fun ZettaNavBarItem(
             painter = painterResource(id = tab.iconRes),
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
         AnimatedVisibility(
             visible = selected && !compact,
@@ -208,14 +230,14 @@ private fun ZettaNavBarItem(
                 shrinkHorizontally(tween(ZettaTokens.Motion.FastMs)),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = tab.label,
                     color = contentColor,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Clip,
                 )
             }
         }
