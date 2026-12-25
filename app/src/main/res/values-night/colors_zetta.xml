@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Zetta core neutrals (Dark / AMOLED) -->
+    <color name="zetta_amoled_black">#000000</color>
+    <color name="zetta_bg">#000000</color>
+    <color name="zetta_surface">#1C1B1F</color>
+    <color name="zetta_surface_low">#141317</color>
+    <color name="zetta_surface_container">#211F26</color>
+    <color name="zetta_surface_high">#2B2930</color>
+    <color name="zetta_surface_highest">#36343B</color>
+    <color name="zetta_on_surface">#F5F3F7</color>
+    <color name="zetta_on_surface_variant">#C9C5D0</color>
+    <color name="zetta_outline">#49454F</color>
+    <color name="zetta_outline_variant">#2B2930</color>
+
+    <!-- Zetta semantic tokens -->
+    <color name="zetta_score_badge_bg">#D0BCFF</color>
+    <color name="zetta_score_badge_fg">#381E72</color>
+    <color name="zetta_status_releasing">#6BF170</color>
+    <color name="zetta_glass_surface">#1C1B1F</color>
+    <color name="zetta_glass_border">#1FFFFFFF</color>
+
+    <!-- 8 Zetta theme accent palettes (Dark containers) -->
+    <color name="zetta_theme_custom">#8E24AA</color>
+    <color name="zetta_theme_white">#FAFAFA</color>
+    <color name="zetta_theme_white_container">#2B2930</color>
+    <color name="zetta_theme_crimson">#D32F2F</color>
+    <color name="zetta_theme_crimson_container">#5C1313</color>
+    <color name="zetta_theme_ocean">#1565C0</color>
+    <color name="zetta_theme_ocean_container">#0D335E</color>
+    <color name="zetta_theme_violet">#8E24AA</color>
+    <color name="zetta_theme_violet_container">#4A145E</color>
+    <color name="zetta_theme_emerald">#2E7D32</color>
+    <color name="zetta_theme_emerald_container">#143B16</color>
+    <color name="zetta_theme_amber">#EF6C00</color>
+    <color name="zetta_theme_amber_container">#592900</color>
+    <color name="zetta_theme_rose">#C2185B</color>
+    <color name="zetta_theme_rose_container">#560B29</color>
+</resources>

@@ -34,6 +34,9 @@ class ThemeManager(private val context: Activity) {
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         window.statusBarColor = 0x00000000
         context.setTheme(themeToApply)
+        if (useOLED) {
+            context.theme.applyStyle(R.style.ThemeOverlay_Zetta_Amoled, true)
+        }
         val hasCustomFont = CustomFontManager.getActiveCustomFontFile() != null
         val useSystemFont = !hasCustomFont && PrefManager.getVal<Boolean>(PrefName.UseSystemFont)
         if (useSystemFont) {
@@ -117,22 +120,45 @@ class ThemeManager(private val context: Activity) {
 
     companion object {
         enum class Theme(val theme: String) {
-            BLUE("BLUE"),
-            GREEN("GREEN"),
-            PURPLE("PURPLE"),
-            PINK("PINK"),
-            ORIAX("ORIAX"),
-            SAIKOU("SAIKOU"),
-            RED("RED"),
-            LAVENDER("LAVENDER"),
+            CUSTOM("CUSTOM"),
+            WHITE("WHITE"),
+            CRIMSON("CRIMSON"),
             OCEAN("OCEAN"),
-            MONOCHROME("MONOCHROME (BETA)");
+            VIOLET("VIOLET"),
+            EMERALD("EMERALD"),
+            AMBER("AMBER"),
+            ROSE("ROSE");
 
             companion object {
-                fun fromString(value: String): Theme {
-                    return entries.find { it.theme == value } ?: PURPLE
+                fun fromString(value: String?): Theme {
+                    val normalized = normalizeThemeKey(value)
+                    return entries.find { it.theme == normalized } ?: VIOLET
                 }
             }
+        }
+
+        private val legacyAliases = mapOf(
+            "BLUE" to "OCEAN",
+            "GREEN" to "EMERALD",
+            "PURPLE" to "VIOLET",
+            "LAVENDER" to "VIOLET",
+            "PINK" to "ROSE",
+            "RED" to "CRIMSON",
+            "ORIAX" to "AMBER",
+            "SAIKOU" to "OCEAN",
+            "MONOCHROME (BETA)" to "WHITE",
+            "MONOCHROME" to "WHITE",
+        )
+
+        /**
+         * Normalizes a stored theme preference key (including legacy Dantotsu names)
+         * to one of the 8 Zetta theme keys.
+         */
+        fun normalizeThemeKey(value: String?): String {
+            val upper = value?.trim()?.uppercase().orEmpty()
+            if (upper.isEmpty()) return Theme.VIOLET.theme
+            legacyAliases[upper]?.let { return it }
+            return Theme.entries.firstOrNull { it.theme == upper }?.theme ?: Theme.VIOLET.theme
         }
     }
     private fun applyColors(
@@ -160,25 +186,22 @@ class ThemeManager(private val context: Activity) {
             val returnedEarly = applyDynamicColors(useMaterial, context, useOLED, useCustom = null)
             return returnedEarly
         }
-        return true
     }
 
     private val themeMap = mapOf(
-        "BLUE" to (R.style.Theme_Dantotsu_Blue to R.style.Theme_Dantotsu_BlueOLED),
-        "GREEN" to (R.style.Theme_Dantotsu_Green to R.style.Theme_Dantotsu_GreenOLED),
-        "PURPLE" to (R.style.Theme_Dantotsu_Purple to R.style.Theme_Dantotsu_PurpleOLED),
-        "PINK" to (R.style.Theme_Dantotsu_Pink to R.style.Theme_Dantotsu_PinkOLED),
-        "ORIAX" to (R.style.Theme_Dantotsu_Oriax to R.style.Theme_Dantotsu_OriaxOLED),
-        "SAIKOU" to (R.style.Theme_Dantotsu_Saikou to R.style.Theme_Dantotsu_SaikouOLED),
-        "RED" to (R.style.Theme_Dantotsu_Red to R.style.Theme_Dantotsu_RedOLED),
-        "LAVENDER" to (R.style.Theme_Dantotsu_Lavender to R.style.Theme_Dantotsu_LavenderOLED),
-        "OCEAN" to (R.style.Theme_Dantotsu_Ocean to R.style.Theme_Dantotsu_OceanOLED),
-        "MONOCHROME (BETA)" to (R.style.Theme_Dantotsu_Monochrome to R.style.Theme_Dantotsu_MonochromeOLED),
+        Theme.CUSTOM.theme to R.style.Theme_Zetta_Custom,
+        Theme.WHITE.theme to R.style.Theme_Zetta_White,
+        Theme.CRIMSON.theme to R.style.Theme_Zetta_Crimson,
+        Theme.OCEAN.theme to R.style.Theme_Zetta_Ocean,
+        Theme.VIOLET.theme to R.style.Theme_Zetta_Violet,
+        Theme.EMERALD.theme to R.style.Theme_Zetta_Emerald,
+        Theme.AMBER.theme to R.style.Theme_Zetta_Amber,
+        Theme.ROSE.theme to R.style.Theme_Zetta_Rose,
     )
 
-    private fun resolveThemeRes(theme: String, useOLED: Boolean): Int {
-        val pair = themeMap[theme] ?: (R.style.Theme_Dantotsu_Purple to R.style.Theme_Dantotsu_PurpleOLED)
-        return if (useOLED) pair.second else pair.first
+    private fun resolveThemeRes(theme: String, @Suppress("UNUSED_PARAMETER") useOLED: Boolean): Int {
+        val normalized = normalizeThemeKey(theme)
+        return themeMap[normalized] ?: R.style.Theme_Zetta_Violet
     }
 
 }

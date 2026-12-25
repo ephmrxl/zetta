@@ -113,11 +113,15 @@ object ThemeScreen : SettingsScreen("theme", R.string.theme, R.drawable.ic_palet
                 kind = Kind.Choice(
                     labels = { themeNames() },
                     get = {
-                        val current = PrefManager.getVal<String>(PrefName.Theme)
-                        ThemeManager.Companion.Theme.entries.indexOfFirst { it.theme == current }
+                        val current = ThemeManager.normalizeThemeKey(PrefManager.getVal<String>(PrefName.Theme))
+                        ThemeManager.Companion.Theme.entries
+                            .indexOfFirst { it.theme == current }
+                            .coerceAtLeast(0)
                     },
                     set = { host, i ->
-                        PrefManager.setVal(PrefName.Theme, ThemeManager.Companion.Theme.entries[i].theme)
+                        val selected = ThemeManager.Companion.Theme.entries.getOrNull(i)
+                            ?: ThemeManager.Companion.Theme.VIOLET
+                        PrefManager.setVal(PrefName.Theme, selected.theme)
                         reload(host)
                     },
                 ),

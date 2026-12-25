@@ -71,9 +71,13 @@ import ani.dantotsu.ui.adaptive.ScreenLayout
 import ani.dantotsu.ui.adaptive.screenLayout
 import ani.dantotsu.ui.components.NavRail
 import ani.dantotsu.ui.components.RailState
-import ani.dantotsu.ui.components.RailTab
+import ani.dantotsu.ui.components.ZettaBottomNavBar
 import ani.dantotsu.ui.components.createFloatingBottomBar
 import ani.dantotsu.ui.components.railContentStart
+import ani.dantotsu.ui.design.ZettaGlassStyle
+import ani.dantotsu.ui.design.ZettaGlassSurface
+import ani.dantotsu.ui.design.ZettaTokens
+import ani.dantotsu.ui.navigation.MainTab
 import ani.dantotsu.home.openPageSearch
 import ani.dantotsu.ui.tv.RailFocus
 import ani.dantotsu.ui.theme.DantotsuTheme
@@ -99,6 +103,7 @@ import ani.dantotsu.profile.activity.FeedActivity
 import ani.dantotsu.profile.notification.NotificationActivity
 import ani.dantotsu.settings.AddRepositoryBottomSheet
 import ani.dantotsu.settings.ExtensionsActivity
+import ani.dantotsu.settings.SettingsActivity
 import ani.dantotsu.settings.SettingsDialogFragment
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefManager.asLiveBool
@@ -271,30 +276,93 @@ class MainActivity : AppCompatActivity() {
     private fun mainTabCount(): Int =
         if (!FeatureFlags.ANIME_ENABLED && MediaServiceType.current() != MediaServiceType.MANGABAKA) 2 else 3
 
+    private fun isMangaBakaService(): Boolean = MediaServiceType.current() == MediaServiceType.MANGABAKA
+
     private fun normalizeTabIndex(index: Int): Int {
         val maxIndex = mainTabCount() - 1
-        val mapped = if (!FeatureFlags.ANIME_ENABLED &&
-            MediaServiceType.current() != MediaServiceType.MANGABAKA && index == 2
-        ) 0 else index
+        val mapped = if (!FeatureFlags.ANIME_ENABLED && !isMangaBakaService() && index == 2) 0 else index
         return mapped.coerceIn(0, maxIndex)
+    }
+
+    private fun pagerIndexFor(tab: MainTab, novelSelected: Boolean = binding.libraryShowsNovel): Int = when (tab) {
+        MainTab.HOME -> 1
+        MainTab.LIBRARY -> if (novelSelected && isMangaBakaService()) 2 else 0
+        MainTab.SEARCH, MainTab.SETTINGS -> selectedOption.coerceIn(0, mainTabCount() - 1)
+    }
+
+    private fun mainTabForPagerIndex(index: Int): MainTab = when (index) {
+        1 -> MainTab.HOME
+        0, 2 -> MainTab.LIBRARY
+        else -> MainTab.HOME
+    }
+
+    private fun selectMainTab(tab: MainTab, fromRail: Boolean = false) {
+        when (tab) {
+            MainTab.SEARCH -> {
+                startActivity(Intent(this, SearchActivity::class.java))
+            }
+            MainTab.SETTINGS -> {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            MainTab.HOME -> {
+                val target = pagerIndexFor(MainTab.HOME)
+                selectedOption = target
+                binding.selectedTab = target
+                binding.selectedMainTab = MainTab.HOME
+                binding.viewpager.setCurrentItem(target, false)
+                if (fromRail && layout == ScreenLayout.TV) binding.viewpager.post { railFocus.focusPage() }
+            }
+            MainTab.LIBRARY -> {
+                val target = pagerIndexFor(MainTab.LIBRARY)
+                selectedOption = target
+                binding.selectedTab = target
+                binding.selectedMainTab = MainTab.LIBRARY
+                binding.hasNovelLibrary = isMangaBakaService()
+                binding.viewpager.setCurrentItem(target, false)
+                if (fromRail && layout == ScreenLayout.TV) binding.viewpager.post { railFocus.focusPage() }
+            }
+        }
+    }
+
+    private fun setLibraryNovelMode(showNovel: Boolean) {
+        val allowNovel = showNovel && isMangaBakaService()
+        binding.libraryShowsNovel = allowNovel
+        binding.hasNovelLibrary = isMangaBakaService()
+        if (binding.selectedMainTab == MainTab.LIBRARY) {
+            val target = pagerIndexFor(MainTab.LIBRARY, novelSelected = allowNovel)
+            selectedOption = target
+            binding.selectedTab = target
+            binding.viewpager.setCurrentItem(target, false)
+        }
     }
 
     private fun determineInitialTab(fragment: String?): Int {
         val shortcutTab = intent.getIntExtra("shortcut_tab", -1).takeIf { it != -1 }
             ?: intent.getStringExtra("shortcut_tab")?.toIntOrNull()
-        if (shortcutTab != null && shortcutTab in 0..2) return normalizeTabIndex(shortcutTab)
-        return if (intent.getBooleanExtra("goToHome", false)) {
-            1
-        } else if (fragment != null) {
-            when (fragment) {
-                AnimeFragment::class.java.name -> if (FeatureFlags.ANIME_ENABLED) 0 else 1
-                HomeFragment::class.java.name -> 1
-                MangaFragment::class.java.name -> if (MediaServiceType.current() == MediaServiceType.MANGABAKA || !FeatureFlags.ANIME_ENABLED) 0 else 2
+        val route = intent.dataString ?: intent.getStringExtra("route")
+        val initialMainTab = MainTab.resolveInitial(
+            shortcutTab = shortcutTab,
+            goToHome = intent.getBooleanExtra("goToHome", false),
+            fragmentName = fragment,
+            route = route,
+            defaultStartUpTab = PrefManager.getVal(PrefName.DefaultStartUpTab),
+            legacyThreeTab = true,
+        )
+        val wantNovel = isMangaBakaService() && (
+            shortcutTab == 2 ||
+                fragment?.substringAfterLast('.') == "NovelFragment" ||
+                route?.contains("novel", ignoreCase = true) == true
+            )
+        if (::binding.isInitialized) {
+            binding.libraryShowsNovel = wantNovel
+            binding.hasNovelLibrary = isMangaBakaService()
+        }
+        return normalizeTabIndex(
+            when (initialMainTab) {
+                MainTab.LIBRARY -> if (wantNovel) 2 else 0
                 else -> 1
             }
-        } else {
-            normalizeTabIndex(PrefManager.getVal(PrefName.DefaultStartUpTab))
-        }
+        )
     }
 
     private fun attachNavbarTabListener(navbar: BottomNavBar, mainViewPager: androidx.viewpager2.widget.ViewPager2) {
@@ -306,8 +374,8 @@ class MainActivity : AppCompatActivity() {
                 newTab: BottomNavBar.Tab
             ) {
                 binding.selectedTab = newIndex
+                binding.selectedMainTab = mainTabForPagerIndex(newIndex)
                 if (suppressTabSelection) return
-                navbar.animate().translationZ(12f).setDuration(200).start()
                 selectedOption = newIndex
                 mainViewPager.setCurrentItem(newIndex, false)
                 if (newIndex != lastIndex) mainViewPager.playEntranceForPage(newIndex)
@@ -316,56 +384,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncNavbarTabs(navbar: BottomNavBar, selectIndex: Int) {
-        val isMangaBaka = MediaServiceType.current() == MediaServiceType.MANGABAKA
-        val tabs = mainTabs(isMangaBaka)
-        val safeIndex = selectIndex.coerceIn(0, tabs.lastIndex)
-        if (navbar.tag == isMangaBaka && navbar.tabCount == tabs.size) {
-            navbar.selectTabAt(safeIndex, false)
-            binding.selectedTab = safeIndex
-            return
-        }
-        suppressTabSelection = true
-        try {
-            while (navbar.tabCount > 0) {
-                navbar.removeTabAt(0)
-            }
-            tabIds = tabs.map { it.second }
-            navbar.addTabs(tabs.map { (tab, id) -> navbar.createTab(tab.icon, tab.label, id) })
-            binding.tabs = tabs.map { it.first }
-            navbar.tag = isMangaBaka
-            navbar.selectTabAt(safeIndex, false)
-            binding.selectedTab = safeIndex
-        } finally {
-            suppressTabSelection = false
-        }
+        val safeIndex = normalizeTabIndex(selectIndex)
+        binding.selectedTab = safeIndex
+        binding.selectedMainTab = mainTabForPagerIndex(safeIndex)
+        binding.hasNovelLibrary = isMangaBakaService()
+        binding.libraryShowsNovel = safeIndex == 2 && isMangaBakaService()
+        // Legacy floating BottomNavBar stays hidden while ZettaBottomNavBar handles UI.
+        navbar.visibility = View.GONE
         attachNavbarTabListener(navbar, binding.viewpager)
-    }
-
-    private var tabIds: List<Int> = emptyList()
-
-    /** The open tab's id, so the side menu's Search and profile act for that page. */
-    private val currentTabId get() = tabIds.getOrNull(binding.selectedTab) ?: R.id.home
-
-    /** The three tabs of the main screen, shared by the bottom bar and the side menu. */
-    private fun mainTabs(isMangaBaka: Boolean): List<Pair<RailTab, Int>> = if (isMangaBaka) {
-        listOf(
-            RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
-            RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
-            RailTab(R.drawable.ic_round_menu_book_24, R.string.novel) to R.id.anime,
-        )
-    } else {
-        if (FeatureFlags.ANIME_ENABLED) {
-            listOf(
-                RailTab(R.drawable.ic_round_movie_filter_24, R.string.anime) to R.id.anime,
-                RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
-                RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
-            )
-        } else {
-            listOf(
-                RailTab(R.drawable.ic_round_import_contacts_24, R.string.manga) to R.id.manga,
-                RailTab(R.drawable.ic_round_home_24, R.string.home) to R.id.home,
-            )
-        }
     }
 
     private fun setupBottomNavBar(fragment: String?) {
@@ -383,7 +409,7 @@ class MainActivity : AppCompatActivity() {
             selectedOption = determineInitialTab(fragment)
             val navbar = binding.navbar
             bottomBar = navbar
-            navbar.visibility = View.VISIBLE
+            navbar.visibility = View.GONE
             binding.loading = false
             val mainViewPager = binding.viewpager
             mainViewPager.isUserInputEnabled = false
@@ -394,8 +420,7 @@ class MainActivity : AppCompatActivity() {
             if (mainViewPager.currentItem != selectedOption) {
                 mainViewPager.setCurrentItem(selectedOption, false)
             }
-            // Lift the bar by only the part of the system nav bar the window draws under: when the
-            // window already stops above it, adding navBarHeight again floated the bar ~24dp too high.
+            // Lift overlays cleanly above system gesture/nav bar insets.
             binding.root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 val loc = IntArray(2).also { v.getLocationInWindow(it) }
                 val covered = navBarHeight - (v.rootView.height - loc[1] - v.height)
@@ -617,27 +642,8 @@ class MainActivity : AppCompatActivity() {
             MediaServiceType.select(MediaServiceType.ANILIST)
             serviceChanged()
         },
-        // the big-screen pages have no header of their own, so the menu opens the open page's search and settings
-        onSearch = {
-            when (currentTabId) {
-                R.id.anime -> openPageSearch(this, isAnime = true)
-                R.id.manga -> openPageSearch(this, isAnime = false)
-                else -> SearchBottomSheet.newInstance().show(supportFragmentManager, "search")
-            }
-        },
-        onProfile = {
-            val page = when (currentTabId) {
-                R.id.anime -> SettingsDialogFragment.Companion.PageType.ANIME
-                R.id.manga -> SettingsDialogFragment.Companion.PageType.MANGA
-                else -> SettingsDialogFragment.Companion.PageType.HOME
-            }
-            SettingsDialogFragment.newInstance(page).show(supportFragmentManager, "dialog")
-        },
-        onSelectTab = { index ->
-            binding.navbar.selectTabAt(index)
-            // on a TV, choosing a section closes the menu and goes to it
-            if (layout == ScreenLayout.TV) binding.viewpager.post { railFocus.focusPage() }
-        },
+        onSelectMainTab = { tab, fromRail -> selectMainTab(tab, fromRail = fromRail) },
+        onSelectLibraryNovel = { showNovel -> setLibraryNovelMode(showNovel) },
     )
 
     override fun onRestart() {
@@ -894,9 +900,11 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("goToHome", false)) {
-            selectedOption = 1
-            binding.navbar.selectTabAt(1)
-            binding.viewpager.setCurrentItem(1, false)
+            selectMainTab(MainTab.HOME)
+        }
+        val route = intent.dataString ?: intent.getStringExtra("route")
+        if (!route.isNullOrBlank() && intent.action != Intent.ACTION_VIEW) {
+            selectMainTab(MainTab.fromRouteOrDeepLink(route))
         }
         if (Intent.ACTION_VIEW == intent.action) {
             handleViewIntent(intent)
@@ -927,12 +935,13 @@ class MainActivity : AppCompatActivity() {
         }
         val shortcutTab = extras.getInt("shortcut_tab", -1).takeIf { it != -1 }
             ?: extras.getString("shortcut_tab")?.toIntOrNull()
-        if (shortcutTab != null && shortcutTab in 0..2) {
+        if (shortcutTab != null && shortcutTab >= 0) {
             targetIntent.removeExtra("shortcut_tab")
-            val safeTab = normalizeTabIndex(shortcutTab)
-            selectedOption = safeTab
-            binding.navbar.selectTabAt(safeTab)
-            binding.viewpager.setCurrentItem(safeTab, false)
+            val mapped = MainTab.fromLegacyIndex(shortcutTab, legacyThreeTab = true)
+            if (mapped == MainTab.LIBRARY && isMangaBakaService()) {
+                binding.libraryShowsNovel = (shortcutTab == 2)
+            }
+            selectMainTab(mapped)
         }
     }
 
@@ -1033,8 +1042,10 @@ internal class MainViews(context: android.content.Context) {
 
     // the side menu that stands in for the bottom bar on tablets and TVs
     val rail = RailState()
-    var tabs by mutableStateOf(emptyList<RailTab>())
     var selectedTab by mutableIntStateOf(0)
+    var selectedMainTab by mutableStateOf(MainTab.HOME)
+    var hasNovelLibrary by mutableStateOf(false)
+    var libraryShowsNovel by mutableStateOf(false)
 
     init {
         root.addView(
@@ -1047,9 +1058,8 @@ internal class MainViews(context: android.content.Context) {
 /** What the main screen's own controls do, so the layouts don't each need the activity. */
 internal class MainActions(
     val onRescue: () -> Unit,
-    val onSearch: () -> Unit,
-    val onProfile: () -> Unit,
-    val onSelectTab: (Int) -> Unit,
+    val onSelectMainTab: (MainTab, Boolean) -> Unit,
+    val onSelectLibraryNovel: (Boolean) -> Unit,
 )
 
 @androidx.compose.runtime.Composable
@@ -1059,7 +1069,7 @@ private fun MainContent(views: MainViews, actions: MainActions) {
     val badgeShift = if (layout.isBigScreen) railContentStart(layout) else 0.dp
     Box(Modifier.fillMaxSize()) {
         if (views.loading) ProgressSpinner(Modifier.align(Alignment.Center))
-        if (layout.isBigScreen) BigScreenFrame(views, layout, actions) else PhoneFrame(views)
+        if (layout.isBigScreen) BigScreenFrame(views, layout, actions) else PhoneFrame(views, actions)
         val top = with(LocalDensity.current) { views.topMarginPx.toDp() }
         OverlayBadge(
             visible = views.incognitoVisible, start = badgeShift + views.incognitoStartDp.dp, top = top,
@@ -1075,32 +1085,111 @@ private fun MainContent(views: MainViews, actions: MainActions) {
     }
 }
 
-/** The phone layout: the pages with the bottom bar floating over them. */
+/** The phone layout: the pages with ZettaBottomNavBar floating over them. */
 @androidx.compose.runtime.Composable
-private fun PhoneFrame(views: MainViews) {
+private fun PhoneFrame(views: MainViews, actions: MainActions) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize()) {
         AndroidView({ views.viewpager }, Modifier.fillMaxSize())
-        AndroidView(
-            { views.navbarContainer },
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = with(density) { views.navbarBottomPx.toDp() }),
-        )
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = with(density) { views.navbarBottomPx.toDp() }),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (views.selectedMainTab == MainTab.LIBRARY && views.hasNovelLibrary) {
+                LibraryMediaTypeToggle(
+                    showNovel = views.libraryShowsNovel,
+                    onSelectNovel = actions.onSelectLibraryNovel,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            ZettaBottomNavBar(
+                selectedTab = views.selectedMainTab,
+                onTabSelected = { tab -> actions.onSelectMainTab(tab, false) },
+            )
+        }
     }
 }
 
-/** Tablets and TVs: the pages beside the side menu. */
+/** Tablets and TVs: the pages beside the 4-tab NavRail. */
 @androidx.compose.runtime.Composable
 private fun BigScreenFrame(views: MainViews, layout: ScreenLayout, actions: MainActions) {
     Box(Modifier.fillMaxSize()) {
         AndroidView({ views.viewpager }, Modifier.fillMaxSize().padding(start = railContentStart(layout)))
+        if (views.selectedMainTab == MainTab.LIBRARY && views.hasNovelLibrary) {
+            LibraryMediaTypeToggle(
+                showNovel = views.libraryShowsNovel,
+                onSelectNovel = actions.onSelectLibraryNovel,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = railContentStart(layout), bottom = ZettaTokens.Spacing.Lg),
+            )
+        }
         NavRail(
             state = views.rail,
-            tabs = views.tabs,
-            selected = views.selectedTab,
+            tabs = MainTab.ordered,
+            selected = views.selectedMainTab,
             layout = layout,
-            onSelect = actions.onSelectTab,
-            onSearch = actions.onSearch,
-            onProfile = actions.onProfile,
+            onSelect = { tab -> actions.onSelectMainTab(tab, true) },
+        )
+    }
+}
+
+/** Compact floating Manga / Novel toggle shown on Library when MangaBaka exposes Novel tabs. */
+@androidx.compose.runtime.Composable
+private fun LibraryMediaTypeToggle(
+    showNovel: Boolean,
+    onSelectNovel: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ZettaGlassSurface(
+        modifier = modifier,
+        style = ZettaGlassStyle(
+            shape = ZettaTokens.Shapes.Pill,
+            fillAlpha = ZettaTokens.Glass.ElevatedFillAlpha,
+            elevation = 6.dp,
+        ),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LibraryToggleChip(
+                label = androidx.compose.ui.res.stringResource(R.string.manga),
+                selected = !showNovel,
+                onClick = { onSelectNovel(false) },
+            )
+            LibraryToggleChip(
+                label = androidx.compose.ui.res.stringResource(R.string.novel),
+                selected = showNovel,
+                onClick = { onSelectNovel(true) },
+            )
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun LibraryToggleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(ZettaTokens.Shapes.Pill)
+            .background(if (selected) colors.primary.copy(alpha = 0.24f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Text(
+            text = label,
+            color = if (selected) colors.primary else colors.onSurfaceVariant,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            maxLines = 1,
         )
     }
 }

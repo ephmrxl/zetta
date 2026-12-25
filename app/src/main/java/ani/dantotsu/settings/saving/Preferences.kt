@@ -99,7 +99,7 @@ enum class PrefName(val data: Pref) {
     CustomThemeInt(Pref(Location.UI, Int::class, 0xFF6200EE.toInt())), // #6200EE; a literal keeps PrefName loadable in plain JVM tests
     UseSourceTheme(Pref(Location.UI, Boolean::class, false)),
     UseMaterialYou(Pref(Location.UI, Boolean::class, false)),
-    Theme(Pref(Location.UI, String::class, "PURPLE")),
+    Theme(Pref(Location.UI, String::class, "VIOLET")),
     SkipExtensionIcons(Pref(Location.UI, Boolean::class, false)),
     BounceEffect(Pref(Location.UI, Boolean::class, true)),
     ExpressiveUi(Pref(Location.UI, Boolean::class, false)),

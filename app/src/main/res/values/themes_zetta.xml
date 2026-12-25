@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base Zetta theme inheriting Dantotsu's Material 3 DayNight base -->
+    <style name="Theme.Zetta.Base" parent="Theme.Base">
+        <item name="android:colorBackground">@color/zetta_bg</item>
+        <item name="colorOnBackground">@color/zetta_on_surface</item>
+        <item name="colorSurface">@color/zetta_surface</item>
+        <item name="colorOnSurface">@color/zetta_on_surface</item>
+        <item name="colorSurfaceVariant">@color/zetta_surface_high</item>
+        <item name="colorOnSurfaceVariant">@color/zetta_on_surface_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/zetta_surface_low</item>
+        <item name="colorSurfaceContainerLow">@color/zetta_surface_low</item>
+        <item name="colorSurfaceContainer">@color/zetta_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/zetta_surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/zetta_surface_highest</item>
+        <item name="colorOutline">@color/zetta_outline</item>
+        <item name="colorOutlineVariant">@color/zetta_outline_variant</item>
+        <item name="colorSecondary">@color/zetta_score_badge_bg</item>
+        <item name="colorOnSecondary">@color/zetta_score_badge_fg</item>
+        <item name="colorTertiary">@color/zetta_status_releasing</item>
+    </style>
+
+    <!-- 1. Custom (default seed falls back to Violet until ThemeManager applies user color) -->
+    <style name="Theme.Zetta.Custom" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_custom</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_violet_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 2. White -->
+    <style name="Theme.Zetta.White" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_white</item>
+        <item name="colorOnPrimary">@color/zetta_surface</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_white_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 3. Crimson -->
+    <style name="Theme.Zetta.Crimson" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_crimson</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_crimson_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 4. Ocean -->
+    <style name="Theme.Zetta.Ocean" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_ocean</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_ocean_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 5. Violet (default) -->
+    <style name="Theme.Zetta.Violet" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_violet</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_violet_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 6. Emerald -->
+    <style name="Theme.Zetta.Emerald" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_emerald</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_emerald_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 7. Amber -->
+    <style name="Theme.Zetta.Amber" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_amber</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_amber_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- 8. Rose -->
+    <style name="Theme.Zetta.Rose" parent="Theme.Zetta.Base">
+        <item name="colorPrimary">@color/zetta_theme_rose</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/zetta_theme_rose_container</item>
+        <item name="colorOnPrimaryContainer">@color/zetta_on_surface</item>
+    </style>
+
+    <!-- AMOLED overlay applied on top of any Zetta theme in dark mode -->
+    <style name="ThemeOverlay.Zetta.Amoled" parent="">
+        <item name="android:colorBackground">@color/zetta_amoled_black</item>
+        <item name="android:windowBackground">@color/zetta_amoled_black</item>
+        <item name="android:navigationBarColor">@color/zetta_amoled_black</item>
+        <item name="colorSurface">@color/zetta_amoled_black</item>
+        <item name="colorSurfaceContainerLowest">@color/zetta_amoled_black</item>
+    </style>
+</resources>

@@ -31,14 +31,19 @@ import androidx.compose.ui.unit.sp
 import ani.dantotsu.R
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.ui.adaptive.LocalScreenLayout
 import ani.dantotsu.ui.adaptive.screenLayout
+import ani.dantotsu.ui.design.ZettaTheme
+import ani.dantotsu.ui.design.ZettaThemePalette
+import ani.dantotsu.ui.design.ZettaTypography
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 
 /**
  * Compose theme that reads its colours from the activity's XML theme (ThemeManager, Material You
- * and the custom colour all end up there), so Compose screens look exactly like the View ones.
+ * and the custom colour all end up there), so Compose screens look exactly like the View ones,
+ * while exposing Zetta's design-system composition locals via [ZettaTheme].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -50,6 +55,22 @@ fun DantotsuTheme(content: @Composable () -> Unit) {
     val configuration = LocalConfiguration.current
     val layout = remember(context, configuration) { context.screenLayout(configuration) }
     val expressive = remember(context) { Expressive.enabled }
+    val isDark = remember(configuration) {
+        (configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+    val useOled = remember(context, isDark) { isDark && PrefManager.getVal<Boolean>(PrefName.UseOLED) }
+    val palette = remember(context) {
+        val normalized = ThemeManager.normalizeThemeKey(PrefManager.getVal<String>(PrefName.Theme))
+        ZettaThemePalette.fromKey(normalized)
+    }
+    val customSeed = remember(context) {
+        if (PrefManager.getVal<Boolean>(PrefName.UseCustomTheme)) {
+            Color(PrefManager.getVal<Int>(PrefName.CustomThemeInt))
+        } else {
+            null
+        }
+    }
     val body: @Composable () -> Unit = {
         // the "Bounce effect" setting also covers the Compose scrollers (home tab, lists, rows)
         // MaterialTheme hands every Text a 24sp line height and 0.5sp tracking; the XML TextViews had
@@ -64,16 +85,24 @@ fun DantotsuTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    if (expressive) {
-        MaterialExpressiveTheme(
-            colorScheme = colors,
-            motionScheme = MotionScheme.expressive(),
-            shapes = ExpressiveShapes,
-            typography = typography,
-            content = body,
-        )
-    } else {
-        MaterialTheme(colorScheme = colors, typography = typography, content = body)
+    ZettaTheme(
+        palette = palette,
+        darkTheme = isDark,
+        amoled = useOled,
+        customSeedColor = customSeed,
+        typography = typography,
+    ) {
+        if (expressive) {
+            MaterialExpressiveTheme(
+                colorScheme = colors,
+                motionScheme = MotionScheme.expressive(),
+                shapes = ExpressiveShapes,
+                typography = typography,
+                content = body,
+            )
+        } else {
+            MaterialTheme(colorScheme = colors, typography = typography, content = body)
+        }
     }
 }
 
@@ -107,27 +136,7 @@ val PoppinsFamily: FontFamily
         return BuiltInPoppins
     }
 
-private fun dantotsuTypography(): Typography = Typography().let { base ->
-    val family = PoppinsFamily
-    fun TextStyle.poppins() = copy(fontFamily = family)
-    base.copy(
-        displayLarge = base.displayLarge.poppins(),
-        displayMedium = base.displayMedium.poppins(),
-        displaySmall = base.displaySmall.poppins(),
-        headlineLarge = base.headlineLarge.poppins(),
-        headlineMedium = base.headlineMedium.poppins(),
-        headlineSmall = base.headlineSmall.poppins(),
-        titleLarge = base.titleLarge.poppins(),
-        titleMedium = base.titleMedium.poppins(),
-        titleSmall = base.titleSmall.poppins(),
-        bodyLarge = base.bodyLarge.poppins(),
-        bodyMedium = base.bodyMedium.poppins(),
-        bodySmall = base.bodySmall.poppins(),
-        labelLarge = base.labelLarge.poppins(),
-        labelMedium = base.labelMedium.poppins(),
-        labelSmall = base.labelSmall.poppins(),
-    )
-}
+private fun dantotsuTypography(): Typography = ZettaTypography.build(fontFamily = PoppinsFamily)
 
 private fun Context.attrColor(@AttrRes attr: Int, fallback: Int = 0): Color =
     Color(MaterialColors.getColor(this, attr, fallback))
