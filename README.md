@@ -7,10 +7,7 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
 ![License](https://img.shields.io/badge/license-UPL-blue)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
- 
-> [!IMPORTANT]
-> This project is under active development. Features listed here describe the v1 target. See the [Roadmap](#roadmap) for current progress.
- 
+
 ---
  
 ## Overview
