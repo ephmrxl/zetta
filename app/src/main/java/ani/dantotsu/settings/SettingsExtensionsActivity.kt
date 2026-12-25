@@ -77,9 +77,11 @@ object ExtensionsScreen : SettingsScreen("extensions", R.string.extensions, R.dr
     private fun installer() = Injekt.get<BasePreferences>().extensionInstaller()
 
     override fun sections() = listOf(
-        Section(R.string.settings_section_repositories, listOf(
-            repoRow(MediaType.ANIME, PrefName.AnimeExtensionRepos, R.string.anime_add_repository,
-                R.string.anime_add_repository_desc),
+        Section(R.string.settings_section_repositories, listOfNotNull(
+            if (ani.dantotsu.FeatureFlags.ANIME_ENABLED) {
+                repoRow(MediaType.ANIME, PrefName.AnimeExtensionRepos, R.string.anime_add_repository,
+                    R.string.anime_add_repository_desc)
+            } else null,
             repoRow(MediaType.MANGA, PrefName.MangaExtensionRepos, R.string.manga_add_repository,
                 R.string.manga_add_repository_desc),
             repoRow(MediaType.NOVEL, PrefName.NovelExtensionRepos, R.string.novel_add_repository,

@@ -67,9 +67,11 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class ExtensionsActivity : AppCompatActivity() {
-    private val tabs = listOf(
-        "Installed Anime", "Available Anime", "Installed Manga", "Available Manga", "Installed Novels", "Available Novels"
-    )
+    private val tabs = if (ani.dantotsu.FeatureFlags.ANIME_ENABLED) {
+        listOf("Installed Anime", "Available Anime", "Installed Manga", "Available Manga", "Installed Novels", "Available Novels")
+    } else {
+        listOf("Installed Manga", "Available Manga", "Installed Novels", "Available Novels")
+    }
     private var selectedTab by mutableIntStateOf(0)
     private var query by mutableStateOf("")
     private var prefShown by mutableStateOf(false)
@@ -216,14 +218,24 @@ class ExtensionsActivity : AppCompatActivity() {
             })
         }
 
-    private fun createTab(position: Int): Fragment = when (position) {
-        0 -> InstalledAnimeExtensionsFragment()
-        1 -> AnimeExtensionsFragment()
-        2 -> InstalledMangaExtensionsFragment()
-        3 -> MangaExtensionsFragment()
-        4 -> InstalledNovelExtensionsFragment()
-        5 -> NovelExtensionsFragment()
-        else -> AnimeExtensionsFragment()
+    private fun createTab(position: Int): Fragment = if (ani.dantotsu.FeatureFlags.ANIME_ENABLED) {
+        when (position) {
+            0 -> InstalledAnimeExtensionsFragment()
+            1 -> AnimeExtensionsFragment()
+            2 -> InstalledMangaExtensionsFragment()
+            3 -> MangaExtensionsFragment()
+            4 -> InstalledNovelExtensionsFragment()
+            5 -> NovelExtensionsFragment()
+            else -> MangaExtensionsFragment()
+        }
+    } else {
+        when (position) {
+            0 -> InstalledMangaExtensionsFragment()
+            1 -> MangaExtensionsFragment()
+            2 -> InstalledNovelExtensionsFragment()
+            3 -> NovelExtensionsFragment()
+            else -> MangaExtensionsFragment()
+        }
     }
 
     private fun selectedMediaType(): MediaType {
