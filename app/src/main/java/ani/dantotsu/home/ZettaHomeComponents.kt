@@ -265,7 +265,7 @@ internal fun ZettaPosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.68f)
+                .aspectRatio(2f / 3f)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .then(
@@ -350,7 +350,7 @@ internal fun ZettaContinueCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.70f)
+                .aspectRatio(2f / 3f)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .then(
@@ -434,7 +434,7 @@ internal fun ZettaRankedTrendingCard(
     val releasing = remember(media.id, media.status) { zettaIsReleasing(media) }
     val score = remember(media.id, media.userScore, media.meanScore) { zettaScoreText(media) }
     val strokeWidthPx = with(LocalDensity.current) { 2.dp.toPx() }
-    val coverWidth = 116.dp
+    val coverWidth = 112.dp
     val coverHeight = 168.dp
     val numeralOverlap = if (rank >= 10) 44.dp else 30.dp
     val shape = ZettaTokens.Shapes.Cover
@@ -478,7 +478,7 @@ internal fun ZettaRankedTrendingCard(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .width(coverWidth)
-                    .height(coverHeight)
+                    .aspectRatio(2f / 3f)
                     .zIndex(1f)
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -547,7 +547,7 @@ internal fun ZettaSkeletonRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (ranked) 168.dp else 164.dp)
+                        .height(168.dp)
                         .clip(ZettaTokens.Shapes.Cover)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 )
@@ -833,8 +833,8 @@ private fun ZettaHeroSlide(
                 // Left: rounded 16dp cover poster with releasing dot & score badge
                 Box(
                     modifier = Modifier
-                        .width(118.dp)
-                        .aspectRatio(0.68f)
+                        .width(112.dp)
+                        .height(168.dp)
                         .clip(ZettaTokens.Shapes.Cover)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {
@@ -847,13 +847,15 @@ private fun ZettaHeroSlide(
                         ZettaReleasingDot(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 6.dp, bottom = 6.dp),
+                                .padding(start = 8.dp, bottom = 8.dp),
                         )
                     }
                     if (score != null) {
                         ZettaScoreBadge(
                             score = score,
-                            modifier = Modifier.align(Alignment.BottomEnd),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 4.dp, bottom = 4.dp),
                         )
                     }
                 }
