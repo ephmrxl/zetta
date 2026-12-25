@@ -285,7 +285,7 @@ class MangaBakaQueries {
         val isCacheable = query.isNullOrBlank() && filter == null && page == 1
         var list = arrayListOf<Media>()
         var hasNext = false
-        val cachedHit: AniMangaSearchResults? = tryWithSuspend<AniMangaSearchResults> {
+        val cachedHit: AniMangaSearchResults? = tryWithSuspend<AniMangaSearchResults?> {
             val params = mutableListOf(
                 "limit=$limit",
                 "page=$page",
