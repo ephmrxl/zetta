@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest an enhancement for Zetta (Manga & Novel reader)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the feature or improvement you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use Case
+      description: Why would this be useful for reading Manga, Manhwa, Manhua, or Novels?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: Optional Reference
+      description: Screenshots, mockups, or links to similar UX patterns.
