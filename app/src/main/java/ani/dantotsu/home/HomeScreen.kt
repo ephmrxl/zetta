@@ -250,6 +250,7 @@ private fun ZettaMediaRowSection(
     isRankedRow: Boolean = false,
     hideIfEmpty: Boolean = false,
     itemsOverride: List<Media>? = null,
+    titleOverride: String? = null,
 ) {
     if (!visible || !row.visible) return
     val context = LocalContext.current
@@ -272,7 +273,7 @@ private fun ZettaMediaRowSection(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         ZettaSectionHeader(
-            title = row.title,
+            title = titleOverride ?: row.title,
             actionLabel = if (useSeeAllLabel && items.isNotEmpty()) "See all" else null,
             showArrow = !useSeeAllLabel && items.isNotEmpty(),
             onAction = if (items.isNotEmpty()) row.onMore else null,
@@ -452,15 +453,18 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
         when (selectedCategory) {
             ZettaMediaCategory.MANGA -> (
                 state.trendingRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANGA) } +
-                    state.trendingMangaRow.media.orEmpty()
+                    state.trendingMangaRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANGA) }
                 ).distinctBy { it.id }
             ZettaMediaCategory.MANHWA -> (
                 state.trendingRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANHWA) } +
-                    state.trendingManhwaRow.media.orEmpty() +
-                    state.trendingManhuaRow.media.orEmpty()
+                    state.trendingManhwaRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANHWA) }
+                ).distinctBy { it.id }
+            ZettaMediaCategory.MANHUA -> (
+                state.trendingRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANHUA) } +
+                    state.trendingManhuaRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.MANHUA) }
                 ).distinctBy { it.id }
             ZettaMediaCategory.NOVEL -> (
-                state.trendingNovelRow.media.orEmpty() +
+                state.trendingNovelRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.NOVEL) } +
                     state.trendingRow.media.orEmpty().filter { it.matchesZettaCategory(ZettaMediaCategory.NOVEL) }
                 ).distinctBy { it.id }
         }
@@ -479,10 +483,16 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val topRatedRow = when (selectedCategory) {
         ZettaMediaCategory.MANGA -> state.topRatedMangaRow
         ZettaMediaCategory.MANHWA -> state.topRatedManhwaRow
+        ZettaMediaCategory.MANHUA -> state.topRatedManhwaRow
         ZettaMediaCategory.NOVEL -> state.topRatedNovelRow
     }
-    val filteredTopRated = remember(topRatedRow.media, topRatedRow.mediaTick, trendingIds) {
-        val raw = topRatedRow.media.orEmpty().filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+    val filteredTopRated = remember(topRatedRow.media, topRatedRow.mediaTick, trendingIds, selectedCategory, allowAdult) {
+        val raw = topRatedRow.media.orEmpty().filter {
+            !it.isSkeleton &&
+                (FeatureFlags.ANIME_ENABLED || it.manga != null) &&
+                (allowAdult || !it.isAdult) &&
+                it.matchesZettaCategory(selectedCategory)
+        }
         val deduped = raw.filter { it.id !in trendingIds }.distinctBy { it.id }
         deduped.ifEmpty { raw.distinctBy { it.id } }
     }
@@ -491,21 +501,27 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val popularRow = when (selectedCategory) {
         ZettaMediaCategory.MANGA -> state.trendingMangaRow
         ZettaMediaCategory.MANHWA -> state.trendingManhwaRow
+        ZettaMediaCategory.MANHUA -> state.trendingManhuaRow
         ZettaMediaCategory.NOVEL -> state.trendingNovelRow
     }
-    val filteredPopular = remember(popularRow.media, popularRow.mediaTick, trendingIds, topRatedIds) {
-        val raw = popularRow.media.orEmpty().filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
+    val filteredPopular = remember(popularRow.media, popularRow.mediaTick, trendingIds, topRatedIds, selectedCategory, allowAdult) {
+        val raw = popularRow.media.orEmpty().filter {
+            !it.isSkeleton &&
+                (FeatureFlags.ANIME_ENABLED || it.manga != null) &&
+                (allowAdult || !it.isAdult) &&
+                it.matchesZettaCategory(selectedCategory)
+        }
         raw.filter { it.id !in trendingIds && it.id !in topRatedIds }.distinctBy { it.id }
-    }
-
-    val filteredManhua = remember(state.trendingManhuaRow.media, state.trendingManhuaRow.mediaTick, trendingIds) {
-        val raw = state.trendingManhuaRow.media.orEmpty().filter { !it.isSkeleton && (FeatureFlags.ANIME_ENABLED || it.manga != null) }
-        val deduped = raw.filter { it.id !in trendingIds }.distinctBy { it.id }
-        deduped.ifEmpty { raw.distinctBy { it.id } }
     }
 
     val filteredPlanned = remember(plannedMangaRow?.media, plannedMangaRow?.mediaTick, selectedCategory) {
         plannedMangaRow?.media.orEmpty().filter { it.matchesZettaCategory(selectedCategory) }
+    }
+    val plannedTitle = when (selectedCategory) {
+        ZettaMediaCategory.MANGA -> "Planned Manga"
+        ZettaMediaCategory.MANHWA -> "Planned Manhwa"
+        ZettaMediaCategory.MANHUA -> "Planned Manhua"
+        ZettaMediaCategory.NOVEL -> "Planned Novel"
     }
     val filteredFav = remember(favMangaRow?.media, favMangaRow?.mediaTick, selectedCategory) {
         favMangaRow?.media.orEmpty().filter { it.matchesZettaCategory(selectedCategory) }
@@ -524,6 +540,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val recentCategoryRow = when (selectedCategory) {
         ZettaMediaCategory.MANGA -> state.recentlyUpdatedMangaRow
         ZettaMediaCategory.MANHWA -> state.recentlyUpdatedManhwaRow
+        ZettaMediaCategory.MANHUA -> state.recentlyUpdatedManhwaRow
         ZettaMediaCategory.NOVEL -> state.recentlyUpdatedNovelRow
     }
     val (libraryHeroItems, heroNewChapterBadges) = remember(
@@ -753,19 +770,6 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                     }
                 }
 
-                if (selectedCategory == ZettaMediaCategory.MANHWA &&
-                    (state.trendingManhuaRow.loading || filteredManhua.isNotEmpty())
-                ) {
-                    item(key = "trending_manhua") {
-                        ZettaMediaRowSection(
-                            row = state.trendingManhuaRow,
-                            useSeeAllLabel = true,
-                            hideIfEmpty = true,
-                            itemsOverride = filteredManhua,
-                        )
-                    }
-                }
-
                 // Strictly gated anime rows (hidden when FeatureFlags.ANIME_ENABLED == false)
                 if (FeatureFlags.ANIME_ENABLED) {
                     listOf(0, 1, 2, 8).forEach { idx ->
@@ -780,11 +784,13 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
 
                 // User's manga library & recommendations (filtered by selected category)
                 if (plannedMangaRow != null && state.shown.getOrElse(5) { true } && filteredPlanned.isNotEmpty()) {
-                    item(key = "planned_manga") {
+                    item(key = "planned_${selectedCategory.name}") {
                         ZettaMediaRowSection(
                             row = plannedMangaRow,
                             useSeeAllLabel = true,
+                            hideIfEmpty = true,
                             itemsOverride = filteredPlanned,
+                            titleOverride = plannedTitle,
                         )
                     }
                 }
@@ -858,7 +864,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 actions = { ZettaHomeTopActions(state) },
             )
 
-            // Floating category pill bar (Manga | Manhwa | Novel) cleanly above ZettaBottomNavBar
+            // Floating category pill bar (Manga | Manhwa | Manhua | Novel) cleanly above ZettaBottomNavBar
             ZettaFloatingCategoryBar(
                 selected = selectedCategory,
                 onSelect = { selectedCategory = it },

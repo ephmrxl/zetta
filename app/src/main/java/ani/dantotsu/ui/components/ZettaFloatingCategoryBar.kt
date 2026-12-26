@@ -24,17 +24,17 @@ import ani.dantotsu.ui.design.ZettaTokens
 /**
  * Primary reading categories exposed by Zetta's floating pill bar.
  * Strictly zero anime (`FeatureFlags.ANIME_ENABLED = false`).
- * [MANHWA] covers both Manhwa (`KR`) and Manhua (`CN`).
  */
 enum class ZettaMediaCategory(val label: String) {
     MANGA("Manga"),
     MANHWA("Manhwa"),
+    MANHUA("Manhua"),
     NOVEL("Novel"),
 }
 
 /**
  * Returns true if this [Media] item belongs to [category].
- * Never matches anime-only items when `media.manga == null`.
+ * Strictly separates JP Manga, KR Manhwa, CN/TW Manhua, and Novel.
  */
 fun Media.matchesZettaCategory(category: ZettaMediaCategory): Boolean {
     val fmt = format?.uppercase()
@@ -46,7 +46,8 @@ fun Media.matchesZettaCategory(category: ZettaMediaCategory): Boolean {
     val isCn = isManhuaFormat || country == "CN" || country == "TW"
     return when (category) {
         ZettaMediaCategory.NOVEL -> isNovel
-        ZettaMediaCategory.MANHWA -> !isNovel && (isKr || isCn)
+        ZettaMediaCategory.MANHUA -> !isNovel && isCn
+        ZettaMediaCategory.MANHWA -> !isNovel && isKr && !isCn
         ZettaMediaCategory.MANGA -> !isNovel && !isKr && !isCn
     }
 }
@@ -56,7 +57,7 @@ fun Media.matchesZettaCategory(category: ZettaMediaCategory): Boolean {
  * - `"manga"`: `format = MANGA`, `countryOfOrigin = JP` (rejects KR/CN/TW/NOVEL/MANHWA/MANHUA)
  * - `"manhwa"`: `format = MANGA`, `countryOfOrigin = KR` (or `format = MANHWA`)
  * - `"manhua"`: `format = MANGA`, `countryOfOrigin = CN` (or `TW`, or `format = MANHUA`)
- * - `"manhwa_group"`: floating pill `Manhwa` allowing `KR` or `CN`/`TW` (non-novel)
+ * - `"manhwa_group"`: legacy alias allowing `KR` or `CN`/`TW` (non-novel)
  * - `"novel"`: `format = NOVEL` or `LIGHT_NOVEL`
  * - any other chip (`"all"`, `"releasing"`, `"completed"`, `"score"`): returns true (keeps manga & novels only when non-anime)
  */
@@ -78,7 +79,7 @@ fun Media.matchesZettaSearchFilter(filterId: String): Boolean {
 }
 
 /**
- * Reusable floating glass pill bar (`Manga | Manhwa | Novel`) matching the existing
+ * Reusable floating glass pill bar (`Manga | Manhwa | Manhua | Novel`) matching the existing
  * Library floating toggle style. Positioned above [ZettaBottomNavBar].
  */
 @Composable
@@ -112,13 +113,13 @@ fun ZettaFloatingCategoryBar(
                             if (isSelected) colors.primary.copy(alpha = 0.24f) else Color.Transparent,
                         )
                         .clickable { onSelect(category) }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = category.label,
                         color = if (isSelected) colors.primary else colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         maxLines = 1,

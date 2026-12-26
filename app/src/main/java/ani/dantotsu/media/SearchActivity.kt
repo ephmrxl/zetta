@@ -130,7 +130,8 @@ class SearchActivity : AppCompatActivity() {
         }
         zettaCategory = when (zettaSelectedChip) {
             "novel" -> ZettaMediaCategory.NOVEL
-            "manhwa", "manhua", "manhwa_group" -> ZettaMediaCategory.MANHWA
+            "manhua" -> ZettaMediaCategory.MANHUA
+            "manhwa", "manhwa_group" -> ZettaMediaCategory.MANHWA
             else -> ZettaMediaCategory.MANGA
         }
         zettaAdultEnabled = runCatching { PrefManager.getVal<Boolean>(PrefName.AdultOnly) }.getOrDefault(false)
@@ -230,7 +231,8 @@ class SearchActivity : AppCompatActivity() {
                         zettaSelectedChip = chip.id
                         when (chip.id) {
                             "novel" -> zettaCategory = ZettaMediaCategory.NOVEL
-                            "manhwa", "manhua" -> zettaCategory = ZettaMediaCategory.MANHWA
+                            "manhua" -> zettaCategory = ZettaMediaCategory.MANHUA
+                            "manhwa" -> zettaCategory = ZettaMediaCategory.MANHWA
                             "manga", "all" -> zettaCategory = ZettaMediaCategory.MANGA
                         }
                         applyZettaChipFilter(chip.id)
@@ -241,7 +243,8 @@ class SearchActivity : AppCompatActivity() {
                         zettaCategory = category
                         val mappedChip = when (category) {
                             ZettaMediaCategory.MANGA -> "manga"
-                            ZettaMediaCategory.MANHWA -> "manhwa_group"
+                            ZettaMediaCategory.MANHWA -> "manhwa"
+                            ZettaMediaCategory.MANHUA -> "manhua"
                             ZettaMediaCategory.NOVEL -> "novel"
                         }
                         zettaSelectedChip = mappedChip
