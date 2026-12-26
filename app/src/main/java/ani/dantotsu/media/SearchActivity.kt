@@ -90,6 +90,7 @@ class SearchActivity : AppCompatActivity() {
     private var zettaFilterTick by mutableIntStateOf(0)
     private var zettaSelectedChip by mutableStateOf("all")
     private var zettaCategory by mutableStateOf(ZettaMediaCategory.MANGA)
+    private var zettaAdultEnabled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,6 +133,8 @@ class SearchActivity : AppCompatActivity() {
             "manhwa", "manhua", "manhwa_group" -> ZettaMediaCategory.MANHWA
             else -> ZettaMediaCategory.MANGA
         }
+        zettaAdultEnabled = runCatching { PrefManager.getVal<Boolean>(PrefName.AdultOnly) }.getOrDefault(false)
+        model.aniMangaSearchResults.isAdult = zettaAdultEnabled
         loadZettaHistory()
         updateChips = {
             zettaFilterTick++
@@ -140,7 +143,9 @@ class SearchActivity : AppCompatActivity() {
         if (model.aniMangaSearchResults.results.isNotEmpty()) {
             zettaResults.clear()
             zettaResults.addAll(
-                model.aniMangaSearchResults.results.filter { it.matchesZettaSearchFilter(zettaSelectedChip) }
+                model.aniMangaSearchResults.results.filter {
+                    (zettaAdultEnabled || !it.isAdult) && it.matchesZettaSearchFilter(zettaSelectedChip)
+                }
             )
             zettaHasNextPage = model.aniMangaSearchResults.hasNextPage
         }
@@ -170,7 +175,7 @@ class SearchActivity : AppCompatActivity() {
                 val sectionTitle by remember {
                     derivedStateOf { if (zettaQuery.isBlank()) "Discover" else "Results" }
                 }
-                val sourceLabel = remember(zettaSelectedChip, serviceName) {
+                val sourceLabel = remember(zettaSelectedChip, serviceName, zettaAdultEnabled) {
                     val kind = when (zettaSelectedChip) {
                         "manga" -> "Manga (JP)"
                         "manhwa" -> "Manhwa (KR)"
@@ -182,7 +187,8 @@ class SearchActivity : AppCompatActivity() {
                         "score" -> "Top Score"
                         else -> "Manga & Novels"
                     }
-                    "$serviceName • $kind"
+                    val adultSuffix = if (zettaAdultEnabled) " • 18+" else ""
+                    "$serviceName • $kind$adultSuffix"
                 }
 
                 ZettaSearchScreen(
@@ -257,6 +263,14 @@ class SearchActivity : AppCompatActivity() {
                                 .show(supportFragmentManager, "list")
                         }
                     },
+                    showAdult = zettaAdultEnabled,
+                    onToggleAdult = {
+                        val next = !zettaAdultEnabled
+                        zettaAdultEnabled = next
+                        PrefManager.setVal(PrefName.AdultOnly, next)
+                        model.aniMangaSearchResults.isAdult = next
+                        triggerZettaSearch(debounced = false)
+                    },
                     bottomInsetPx = navBarHeight,
                 )
             }
@@ -271,7 +285,7 @@ class SearchActivity : AppCompatActivity() {
                 zettaError = null
                 model.aniMangaSearchResults.apply {
                     onList = it.onList
-                    isAdult = it.isAdult
+                    isAdult = zettaAdultEnabled
                     perPage = it.perPage
                     search = it.search
                     sort = it.sort
@@ -291,6 +305,7 @@ class SearchActivity : AppCompatActivity() {
                 }
                 val filteredIncoming = it.results.filter { item ->
                     (FeatureFlags.ANIME_ENABLED || item.manga != null) &&
+                        (zettaAdultEnabled || !item.isAdult) &&
                         item.matchesZettaSearchFilter(zettaSelectedChip)
                 }
                 val newResults = filteredIncoming.distinctBy { m -> m.id }.filter { newItem ->
@@ -638,6 +653,14 @@ class SearchActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (useZettaSearch && !model.notSet) {
+            val prefAdult = runCatching { PrefManager.getVal<Boolean>(PrefName.AdultOnly) }.getOrDefault(false)
+            if (prefAdult != zettaAdultEnabled) {
+                zettaAdultEnabled = prefAdult
+                model.aniMangaSearchResults.isAdult = prefAdult
+                triggerZettaSearch(debounced = false)
+            }
+        }
         if (!useZettaSearch && this::searchRecycler.isInitialized) {
             searchRecycler.layoutManager?.onRestoreInstanceState(state)
         }

@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -420,7 +421,17 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val recommendedRow = state.rows.getOrNull(6)
 
     var selectedCategory by rememberSaveable { mutableStateOf(ZettaMediaCategory.MANGA) }
-    val allowAdult = remember { PrefManager.getVal<Boolean>(PrefName.AdultOnly) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var allowAdult by remember { mutableStateOf(PrefManager.getVal<Boolean>(PrefName.AdultOnly)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                allowAdult = PrefManager.getVal(PrefName.AdultOnly)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 1. Trending (feeds the numbered 1 2 3 row & empty-library fallback for the Hero Carousel)
     val trendingTick = state.trendingRow.mediaTick +

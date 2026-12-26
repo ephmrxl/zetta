@@ -77,6 +77,8 @@ fun ZettaSearchScreen(
     onRetry: () -> Unit,
     onItemClick: (Media) -> Unit,
     onItemLongClick: (Media) -> Unit,
+    showAdult: Boolean = false,
+    onToggleAdult: (() -> Unit)? = null,
     bottomInsetPx: Int = 0,
 ) {
     val gridState = rememberLazyGridState()
@@ -88,20 +90,59 @@ fun ZettaSearchScreen(
         largeTitle = true,
         onBack = onBack,
         topBarActions = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable(onClick = onOpenFilters),
-                contentAlignment = Alignment.Center,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_round_filter_alt_24),
-                    contentDescription = stringResource(R.string.filter),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
+                if (onToggleAdult != null) {
+                    val bgColor = if (showAdult) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val borderColor = if (showAdult) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    }
+                    val contentColor = if (showAdult) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(ZettaTokens.Shapes.Pill)
+                            .background(bgColor)
+                            .border(width = 1.dp, color = borderColor, shape = ZettaTokens.Shapes.Pill)
+                            .clickable(onClick = onToggleAdult)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "18+",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(onClick = onOpenFilters),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_round_filter_alt_24),
+                        contentDescription = stringResource(R.string.filter),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         },
         columns = 3,
