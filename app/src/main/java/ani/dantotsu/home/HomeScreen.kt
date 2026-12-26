@@ -395,10 +395,13 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBarBottom = maxOf(
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-        with(density) { bottomInset.toDp() },
-    )
+    val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val extraNavInset = with(density) { bottomInset.toDp() }
+    val pillBottomOffset = ZettaTokens.Spacing.NavBarHeight +
+        ZettaTokens.Spacing.NavBarBottomPadding * 2 +
+        systemNavBottom +
+        extraNavInset +
+        ZettaTokens.Spacing.Xs
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val topBarHeight = with(density) { topBarHeightPx.toDp() }.coerceAtLeast(
         statusBarTop + ZettaTokens.Spacing.TopBarLargeMinHeight,
@@ -644,11 +647,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = if (hasHero) 0.dp else topBarHeight + ZettaTokens.Spacing.Sm,
-                    bottom = ZettaTokens.Spacing.NavBarHeight +
-                        ZettaTokens.Spacing.NavBarBottomPadding * 2 +
-                        navBarBottom +
-                        56.dp +
-                        ZettaTokens.Spacing.Xl,
+                    bottom = pillBottomOffset + 56.dp + ZettaTokens.Spacing.Xl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
             ) {
@@ -855,12 +854,7 @@ fun HomeScreen(state: HomeScreenState, bottomInset: Int) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(3f)
-                    .padding(
-                        bottom = ZettaTokens.Spacing.NavBarHeight +
-                            ZettaTokens.Spacing.NavBarBottomPadding * 2 +
-                            navBarBottom +
-                            ZettaTokens.Spacing.Xs,
-                    ),
+                    .padding(bottom = pillBottomOffset),
             )
         }
     }

@@ -142,7 +142,10 @@ fun NetworkImage(
 ) {
     AndroidView(
         factory = { ctx -> ImageView(ctx).apply { this.scaleType = scaleType } },
-        update = { it.loadImage(url, size) },
+        update = {
+            if (it.scaleType != scaleType) it.scaleType = scaleType
+            it.loadImage(url, size)
+        },
         // Compose does not clip embedded views, so a centre-cropped image would paint past its box
         modifier = modifier.clipToBounds(),
     )

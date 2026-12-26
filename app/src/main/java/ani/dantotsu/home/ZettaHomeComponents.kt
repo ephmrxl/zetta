@@ -547,7 +547,7 @@ internal fun ZettaSkeletonRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp)
+                        .aspectRatio(2f / 3f)
                         .clip(ZettaTokens.Shapes.Cover)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 )
@@ -837,7 +837,7 @@ private fun ZettaHeroSlide(
                 Box(
                     modifier = Modifier
                         .width(112.dp)
-                        .height(168.dp)
+                        .aspectRatio(2f / 3f)
                         .clip(ZettaTokens.Shapes.Cover)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {

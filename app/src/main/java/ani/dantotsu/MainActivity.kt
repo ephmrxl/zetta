@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.viewpager2.widget.ViewPager2
 import ani.dantotsu.ui.adaptive.LocalScreenLayout
@@ -324,10 +325,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setLibraryNovelMode(showNovel: Boolean) {
-        val allowNovel = showNovel && isMangaBakaService()
+    private fun setLibraryFormat(formatId: String) {
+        val allowNovel = formatId == "novel" && isMangaBakaService()
+        val effectiveFormat = if (formatId == "novel" && !isMangaBakaService()) "manga" else formatId
+        binding.libraryFormatId = effectiveFormat
         binding.libraryShowsNovel = allowNovel
         binding.hasNovelLibrary = isMangaBakaService()
+        MangaFragment.sharedLibraryFormat.value = effectiveFormat
         if (binding.selectedMainTab == MainTab.LIBRARY) {
             val target = pagerIndexFor(MainTab.LIBRARY, novelSelected = allowNovel)
             selectedOption = target
@@ -643,7 +647,7 @@ class MainActivity : AppCompatActivity() {
             serviceChanged()
         },
         onSelectMainTab = { tab, fromRail -> selectMainTab(tab, fromRail = fromRail) },
-        onSelectLibraryNovel = { showNovel -> setLibraryNovelMode(showNovel) },
+        onSelectLibraryFormat = { formatId -> setLibraryFormat(formatId) },
     )
 
     override fun onRestart() {
@@ -1046,6 +1050,7 @@ internal class MainViews(context: android.content.Context) {
     var selectedMainTab by mutableStateOf(MainTab.HOME)
     var hasNovelLibrary by mutableStateOf(false)
     var libraryShowsNovel by mutableStateOf(false)
+    var libraryFormatId by mutableStateOf("manga")
 
     init {
         root.addView(
@@ -1059,7 +1064,7 @@ internal class MainViews(context: android.content.Context) {
 internal class MainActions(
     val onRescue: () -> Unit,
     val onSelectMainTab: (MainTab, Boolean) -> Unit,
-    val onSelectLibraryNovel: (Boolean) -> Unit,
+    val onSelectLibraryFormat: (String) -> Unit,
 )
 
 @androidx.compose.runtime.Composable
@@ -1098,10 +1103,11 @@ private fun PhoneFrame(views: MainViews, actions: MainActions) {
                 .padding(bottom = with(density) { views.navbarBottomPx.toDp() }),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (views.selectedMainTab == MainTab.LIBRARY && views.hasNovelLibrary) {
+            if (views.selectedMainTab == MainTab.LIBRARY) {
                 LibraryMediaTypeToggle(
-                    showNovel = views.libraryShowsNovel,
-                    onSelectNovel = actions.onSelectLibraryNovel,
+                    selectedFormatId = views.libraryFormatId,
+                    showNovelOption = views.hasNovelLibrary,
+                    onSelectFormat = actions.onSelectLibraryFormat,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
@@ -1118,10 +1124,11 @@ private fun PhoneFrame(views: MainViews, actions: MainActions) {
 private fun BigScreenFrame(views: MainViews, layout: ScreenLayout, actions: MainActions) {
     Box(Modifier.fillMaxSize()) {
         AndroidView({ views.viewpager }, Modifier.fillMaxSize().padding(start = railContentStart(layout)))
-        if (views.selectedMainTab == MainTab.LIBRARY && views.hasNovelLibrary) {
+        if (views.selectedMainTab == MainTab.LIBRARY) {
             LibraryMediaTypeToggle(
-                showNovel = views.libraryShowsNovel,
-                onSelectNovel = actions.onSelectLibraryNovel,
+                selectedFormatId = views.libraryFormatId,
+                showNovelOption = views.hasNovelLibrary,
+                onSelectFormat = actions.onSelectLibraryFormat,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = railContentStart(layout), bottom = ZettaTokens.Spacing.Lg),
@@ -1137,13 +1144,22 @@ private fun BigScreenFrame(views: MainViews, layout: ScreenLayout, actions: Main
     }
 }
 
-/** Compact floating Manga / Novel toggle shown on Library when MangaBaka exposes Novel tabs. */
+/** Compact floating Manga / Manhwa / Manhua / Novel toggle shown on Library. */
 @androidx.compose.runtime.Composable
 private fun LibraryMediaTypeToggle(
-    showNovel: Boolean,
-    onSelectNovel: (Boolean) -> Unit,
+    selectedFormatId: String,
+    showNovelOption: Boolean,
+    onSelectFormat: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val options = buildList {
+        add("manga" to androidx.compose.ui.res.stringResource(R.string.manga))
+        add("manhwa" to "Manhwa")
+        add("manhua" to "Manhua")
+        if (showNovelOption) {
+            add("novel" to androidx.compose.ui.res.stringResource(R.string.novel))
+        }
+    }
     ZettaGlassSurface(
         modifier = modifier,
         style = ZettaGlassStyle(
@@ -1155,17 +1171,15 @@ private fun LibraryMediaTypeToggle(
         androidx.compose.foundation.layout.Row(
             modifier = Modifier.padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         ) {
-            LibraryToggleChip(
-                label = androidx.compose.ui.res.stringResource(R.string.manga),
-                selected = !showNovel,
-                onClick = { onSelectNovel(false) },
-            )
-            LibraryToggleChip(
-                label = androidx.compose.ui.res.stringResource(R.string.novel),
-                selected = showNovel,
-                onClick = { onSelectNovel(true) },
-            )
+            options.forEach { (id, label) ->
+                LibraryToggleChip(
+                    label = label,
+                    selected = selectedFormatId == id,
+                    onClick = { onSelectFormat(id) },
+                )
+            }
         }
     }
 }
@@ -1182,14 +1196,18 @@ private fun LibraryToggleChip(
             .clip(ZettaTokens.Shapes.Pill)
             .background(if (selected) colors.primary.copy(alpha = 0.24f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.material3.Text(
             text = label,
             color = if (selected) colors.primary else colors.onSurfaceVariant,
-            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+            ),
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

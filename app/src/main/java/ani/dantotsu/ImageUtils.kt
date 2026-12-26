@@ -39,10 +39,12 @@ fun ImageView.loadImage(file: FileUrl?, size: Int = 0) {
         tryWith {
             if (file.url.startsWith("content://")) {
                 Glide.with(this.context).load(file.url.toUri()).transition(withCrossFade())
-                    .override(size).into(this)
+                    .apply { if (size > 0) override(size) }
+                    .into(this)
             } else {
                 val glideUrl = glideUrl(file)
-                Glide.with(this.context).load(glideUrl).transition(withCrossFade()).override(size)
+                Glide.with(this.context).load(glideUrl).transition(withCrossFade())
+                    .apply { if (size > 0) override(size) }
                     .into(this)
             }
         }
