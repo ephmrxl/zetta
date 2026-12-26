@@ -22,6 +22,9 @@
 </p>
 
 ---
+<p align="center">
+  <img src="docs/assets/zetta-social-preview.png" width="760" alt="Zetta banner preview" />
+</p>
 
 ## Overview
 
@@ -39,10 +42,6 @@
 - **Bring Your Own Sources:** Ships with no bundled repositories or extensions.
 
 ## Screenshots
-
-<p align="center">
-  <img src="docs/assets/zetta-social-preview.png" width="760" alt="Zetta banner preview" />
-</p>
 
 | Home | Search | Library | Media Details |
 | :---: | :---: | :---: | :---: |
