@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512" role="img" aria-label="Zetta logo">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="108" height="108" rx="24" ry="24" />
+    </clipPath>
+    <linearGradient id="bgLinear" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1C1B1F" />
+      <stop offset="0.55" stop-color="#0E0A14" />
+      <stop offset="1" stop-color="#000000" />
+    </linearGradient>
+    <radialGradient id="bgRadial" cx="54" cy="46" r="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8E24AA" stop-opacity="0.8" />
+      <stop offset="0.58" stop-color="#4A148C" stop-opacity="0.333" />
+      <stop offset="1" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect x="0" y="0" width="108" height="108" fill="url(#bgLinear)" />
+    <circle cx="54" cy="54" r="54" fill="url(#bgRadial)" />
+    <!-- Subtle lavender accent halo behind the zeta mark -->
+    <path
+      d="M48,29 C44,31 42,34 44,37 C47,41 57,40 67,35 C53,43 42,52 42,61 C42,68 48,71 56,71 C62,71 66,73 66,77 C66,79.5 63.5,81 60.5,81"
+      fill="none"
+      stroke="#D0BCFF"
+      stroke-opacity="0.35"
+      stroke-width="10.5"
+      stroke-linecap="round"
+      stroke-linejoin="round" />
+    <!-- Crisp lowercase zeta (ζ) glyph -->
+    <path
+      d="M48,29 C44,31 42,34 44,37 C47,41 57,40 67,35 C53,43 42,52 42,61 C42,68 48,71 56,71 C62,71 66,73 66,77 C66,79.5 63.5,81 60.5,81"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-width="6.5"
+      stroke-linecap="round"
+      stroke-linejoin="round" />
+    <!-- Subtle glass rim highlight -->
+    <rect x="0.75" y="0.75" width="106.5" height="106.5" rx="23.25" ry="23.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5" />
+  </g>
+</svg>
