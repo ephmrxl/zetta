@@ -67,14 +67,12 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
     private var cursedCounter = 0
     private var query by mutableStateOf("")
     private var versionText by mutableStateOf("")
-    private var outdated by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeManager(this).applyTheme()
         initActivity(this)
         versionText = getString(R.string.version_current, BuildConfig.VERSION_NAME)
-        checkIfOutdated()
 
         // Settings groups, split into Account, Content and App sections.
         val items = ScreenItems.build(homeSections(), emptySet())
@@ -82,14 +80,15 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         val actions = SettingsHomeActions(
             onBack = ::backFromSearch,
             onLogoClick = ::onLogoClick,
-            onLogoLongClick = if (BuildConfig.FLAVOR.contains("fdroid")) null else { {
-                lifecycleScope.launch(Dispatchers.IO) { AppUpdater.check(this@SettingsActivity, true) }
-                Unit
-            } },
-            onCoffee = ::openCoffee,
-            onDiscord = { openLinkInBrowser(getString(R.string.discord)) },
-            onForgejo = { openLinkInBrowser(getString(R.string.github)) },
-            onVersionClick = null,
+            onLogoLongClick = {
+                ani.dantotsu.others.ZettaUpdater.checkForUpdates(this@SettingsActivity, manual = true)
+            },
+            onCoffee = {},
+            onDiscord = {},
+            onForgejo = { openLinkInBrowser(ani.dantotsu.others.ZettaUpdater.REPO_URL) },
+            onVersionClick = {
+                ani.dantotsu.others.ZettaUpdater.checkForUpdates(this@SettingsActivity, manual = true)
+            },
             onResultClick = { item ->
                 startActivity(
                     Intent(this, item.targetActivity)
@@ -116,13 +115,10 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
                     versionText = versionText,
                     topInset = (statusBarHeight / density).dp,
                     bottomInset = (navBarHeight / density).dp,
-                    actions = if (outdated) actions.withVersionClick {
-                        openLinkInBrowser("https://github.com/itsmechinmoy/dantotsu-updater/releases/latest")
-                    } else actions,
+                    actions = actions,
                 )
             }
         }
-        maybeAskForDonation()
     }
 
     private fun backFromSearch() {
@@ -149,57 +145,6 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
             snackString(array[(Math.random() * array.size).toInt()], this)
         }
     }
-
-    private fun maybeAskForDonation() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            delay(2000)
-            runOnUiThread {
-                if (Random.nextInt(0, 100) > 69) {
-                    CustomBottomDialog.newInstance().apply {
-                        title = this@SettingsActivity.getString(R.string.enjoying_app)
-                        addView(TextView(this@SettingsActivity).apply {
-                            text = this@SettingsActivity.getString(R.string.consider_donating)
-                        })
-                        setNegativeButton(this@SettingsActivity.getString(R.string.no_moners)) {
-                            snackString(R.string.you_be_rich)
-                            dismiss()
-                        }
-                        setPositiveButton(this@SettingsActivity.getString(R.string.donate)) {
-                            openCoffee()
-                            dismiss()
-                        }
-                        show(supportFragmentManager, "dialog")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun checkIfOutdated() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val res = client.get("https://api.github.com/repos/itsmechinmoy/dantotsu-updater/releases/latest")
-                if (res.code == 200) {
-                    val json = Mapper.json.parseToJsonElement(res.text).jsonObject
-                    val tagName = json["tag_name"]?.jsonPrimitive?.contentOrNull
-                    if (tagName != null && isOutdated(tagName, BuildConfig.VERSION_NAME)) {
-                        withContext(Dispatchers.Main) {
-                            versionText = getString(
-                                R.string.version_current_outdated,
-                                BuildConfig.VERSION_NAME
-                            )
-                            outdated = true
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Logger.log("Failed to check dantotsu-updater releases: ${e.message}")
-            }
-        }
-    }
-
-    private fun isOutdated(latestTag: String, currentVersion: String): Boolean =
-        ani.dantotsu.util.VersionUtil.isOutdated(latestTag, currentVersion)
 
     companion object {
         fun getDeviceInfo(): String {

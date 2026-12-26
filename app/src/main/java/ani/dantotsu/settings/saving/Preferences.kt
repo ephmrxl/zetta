@@ -89,6 +89,8 @@ enum class PrefName(val data: Pref) {
     AutoBackupInterval(Pref(Location.General, Int::class, 0)),
     AutoBackupMaxCopies(Pref(Location.General, Int::class, 3)),
     LastAutoBackupTimestamp(Pref(Location.General, Long::class, 0L)),
+    ZettaLastUpdateCheckMs(Pref(Location.General, Long::class, 0L)),
+    ZettaSkippedUpdateVersion(Pref(Location.General, String::class, "")),
 
     //User Interface
     EpisodeMetadataSource(Pref(Location.UI, Int::class, 0)),

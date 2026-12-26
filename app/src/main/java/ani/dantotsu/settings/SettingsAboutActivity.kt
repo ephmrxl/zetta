@@ -41,7 +41,18 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
                 current = { ctx ->
                     ctx.getString(R.string.zetta_app_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                 },
-                onClick = { _, _ -> openLinkInBrowser(ZETTA_REPO_URL) }
+                onClick = { host, _ ->
+                    ani.dantotsu.others.ZettaUpdater.checkForUpdates(host.activity, manual = true)
+                }
+            ),
+            actionRow(
+                "zetta_check_updates",
+                R.string.check_for_updates,
+                R.string.check_for_updates_desc,
+                R.drawable.ic_round_new_releases_24,
+                onClick = { host, _ ->
+                    ani.dantotsu.others.ZettaUpdater.checkForUpdates(host.activity, manual = true)
+                }
             ),
             actionRow(
                 "zetta_repo",
@@ -60,7 +71,7 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
             actionRow("faq", R.string.faq, R.string.faq_desc, R.drawable.ic_round_help_24, opensScreen = true,
                 onClick = { host, _ -> host.activity.startActivity(Intent(host.activity, FAQActivity::class.java)) }),
             switchRow(PrefName.CheckUpdate, R.string.check_app_updates, R.string.check_app_updates_desc,
-                R.drawable.ic_round_new_releases_24, visible = notFdroid),
+                R.drawable.ic_round_new_releases_24),
             actionRow("devs", R.string.devs, R.string.devs_desc, R.drawable.ic_round_accessible_forward_24,
                 onClick = { host, _ -> DevelopersDialogFragment().show(host.activity.supportFragmentManager, "dialog") }),
             actionRow("forks", R.string.forks, R.string.forks_desc, R.drawable.ic_round_restaurant_24,

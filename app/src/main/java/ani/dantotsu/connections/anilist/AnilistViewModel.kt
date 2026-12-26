@@ -488,11 +488,8 @@ class AnilistHomeViewModel : ViewModel() {
         Discord.getSavedToken()
         MangaBaka.getSavedToken()
         Comick.getSavedToken()
-        if (!BuildConfig.FLAVOR.contains("fdroid")) {
-            if (PrefManager.getVal(PrefName.CheckUpdate))
-                context.lifecycleScope.launch(Dispatchers.IO) {
-                    AppUpdater.check(context, false)
-                }
+        if (PrefManager.getVal(PrefName.CheckUpdate)) {
+            ani.dantotsu.others.ZettaUpdater.checkForUpdates(context, manual = false)
         }
         when (MediaServiceType.current()) {
             MediaServiceType.MAL -> if (MAL.token != null) tryWithSuspend { MAL.query.getUserData() }

@@ -468,55 +468,11 @@ private fun Footer(versionText: String, actions: SettingsHomeActions) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            stringResource(R.string.donate_desc),
-            color = onBg,
-            style = body.copy(fontWeight = FontWeight.Bold),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 32.dp),
-        )
-        // The sponsor button pops once when the screen opens and on every tap.
-        val scale = remember { Animatable(1f) }
-        val scope = rememberCoroutineScope()
-        suspend fun pop() {
-            scale.animateTo(1.25f, tween(120))
-            scale.animateTo(1f, tween(100))
-        }
-        LaunchedEffect(Unit) { pop() }
-        Image(
-            painterResource(R.drawable.ic_github_sponsor_button),
-            contentDescription = null,
-            modifier = Modifier
-                .padding(vertical = 16.dp)
-                .scale(scale.value)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    scope.launch { pop() }
-                    actions.onCoffee()
-                },
-        )
-        Text(
-            stringResource(R.string.donate_goal),
-            color = onBg,
-            style = body,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
-                .alpha(0.58f),
-        )
-        Row(Modifier.alpha(0.5f), verticalAlignment = Alignment.CenterVertically) {
-            SocialIcon(R.drawable.ic_discord, actions.onDiscord)
-            SocialIcon(R.drawable.ic_forgejo, actions.onForgejo)
+        Row(Modifier.alpha(0.6f), verticalAlignment = Alignment.CenterVertically) {
+            SocialIcon(R.drawable.ic_github, actions.onForgejo)
         }
         Text(
             versionText,
@@ -527,7 +483,7 @@ private fun Footer(versionText: String, actions: SettingsHomeActions) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 64.dp)
-                .alpha(0.58f)
+                .alpha(0.65f)
                 .combinedClickable(
                     onClick = { actions.onVersionClick?.invoke() },
                     onLongClick = actions.onVersionLongClick,

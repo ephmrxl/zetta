@@ -39,4 +39,28 @@ object VersionUtil {
 
         return latestHash.isNotEmpty() && currentHash.isEmpty()
     }
+
+    /** Strips leading `v`, build metadata (`+...`), and prerelease suffixes (`-...`). */
+    fun normalizeSemver(version: String): String =
+        version.removePrefix("v").removePrefix("V").trim()
+            .substringBefore("+")
+            .substringBefore("-")
+            .trim()
+
+    /** Returns true only when [latestTag] has a strictly higher numeric semver than [currentVersion]. */
+    fun isNewerSemver(latestTag: String, currentVersion: String): Boolean {
+        val lParts = normalizeSemver(latestTag).split(".").map { it.toIntOrNull() }
+        val cParts = normalizeSemver(currentVersion).split(".").map { it.toIntOrNull() }
+        if (lParts.isEmpty() || lParts.any { it == null }) return false
+        if (cParts.isEmpty() || cParts.any { it == null }) return false
+
+        val maxLen = maxOf(lParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val l = lParts.getOrElse(i) { 0 } ?: 0
+            val c = cParts.getOrElse(i) { 0 } ?: 0
+            if (l > c) return true
+            if (l < c) return false
+        }
+        return false
+    }
 }

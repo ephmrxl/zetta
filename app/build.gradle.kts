@@ -11,37 +11,7 @@ if (gradle.startParameter.taskNames.any { it.contains("google", true) }) {
     apply(plugin = "com.google.firebase.crashlytics")
 }
 
-val baseVersion = "3.2.2"
-
-fun computeGitCommitHash(): String {
-    val envHash = System.getenv("COMMIT_HASH")
-    if (!envHash.isNullOrBlank()) {
-        return envHash.take(7)
-    }
-    val gitHash = try {
-        providers.exec {
-            commandLine("git", "rev-parse", "HEAD")
-        }.standardOutput.asText.get().trim().take(7)
-    } catch (e: Exception) {
-        try {
-            providers.exec {
-                commandLine("git", "rev-parse", "--verify", "--short=7", "HEAD")
-            }.standardOutput.asText.get().trim()
-        } catch (e2: Exception) {
-            ""
-        }
-    }
-    if (gitHash.isNotEmpty()) {
-        return gitHash
-    }
-    val fallbackHash = System.getenv("GITHUB_SHA")
-    if (!fallbackHash.isNullOrBlank()) {
-        return fallbackHash.take(7)
-    }
-    return ""
-}
-
-val gitCommitHash = computeGitCommitHash()
+val baseVersion = "1.0.2"
 
 android {
     namespace = "ani.dantotsu"
@@ -53,12 +23,13 @@ android {
         minSdk = 26
         targetSdk = 36
 
-        versionName = if (gitCommitHash.isNotEmpty()) "$baseVersion+$gitCommitHash" else baseVersion
-        versionCode = baseVersion.split(".")
-            //noinspection WrongGradleMethod
-            .map { it.toInt() * 100 }
-            .joinToString("")
-            .toInt()
+        val versionParts = baseVersion.split(".").map { it.toInt() }
+        val semverOffset = versionParts.getOrElse(0) { 0 } * 10_000 +
+            versionParts.getOrElse(1) { 0 } * 100 +
+            versionParts.getOrElse(2) { 0 }
+        versionName = baseVersion
+        // Stay strictly above legacy Dantotsu 3.2.2 versionCode (300_200_200) for in-place upgrades.
+        versionCode = 300_200_200 + semverOffset
 
         signingConfig = signingConfigs.getByName("debug")
     }
@@ -77,7 +48,6 @@ android {
     productFlavors {
         create("fdroid") {
             dimension = "store"
-            versionNameSuffix = "-fdroid"
         }
         create("google") {
             dimension = "store"
