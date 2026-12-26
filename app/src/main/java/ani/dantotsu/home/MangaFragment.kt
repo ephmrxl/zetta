@@ -143,6 +143,7 @@ class MangaFragment : Fragment() {
     private var savedLoading by mutableStateOf(true)
     private var savedError by mutableStateOf<String?>(null)
     private var selectedSavedFilterId by mutableStateOf("all")
+    private var adultOnlyFilter by mutableStateOf(false)
     private var selectedSortId by mutableStateOf(
         runCatching { PrefManager.getVal<String>(PrefName.LibrarySortOrder) }.getOrDefault(LibrarySortOption.LAST_READ.id)
     )
@@ -339,7 +340,11 @@ class MangaFragment : Fragment() {
         }
     }
 
-    private fun reloadWithSort(sortBy: String, formatId: String = selectedCloudFormatId) {
+    private fun reloadWithSort(
+        sortBy: String,
+        formatId: String = selectedCloudFormatId,
+        includeAdult: Boolean = adultOnlyFilter,
+    ) {
         isInitialLoading = true
         errorMessage = null
         popularItems.clear()
@@ -358,6 +363,7 @@ class MangaFragment : Fragment() {
                 sort = sortBy,
                 onList = includeOnList,
                 countryOfOrigin = reqCountry,
+                includeAdult = includeAdult,
             )
         }
     }
@@ -377,22 +383,36 @@ class MangaFragment : Fragment() {
         ContextCompat.startActivity(requireContext(), intent, null)
     }
 
-    private fun filterSavedItems(formatId: String = sharedLibraryFormat.value): List<Media> {
+    private fun categorizedMediaIds(): Set<Int> =
+        customCategories.values.flatten().toSet()
+
+    private fun matchesAdultFilter(media: Media, adultOnly: Boolean = adultOnlyFilter): Boolean =
+        if (adultOnly) media.isAdult else !media.isAdult
+
+    private fun filterSavedItems(
+        formatId: String = sharedLibraryFormat.value,
+        categorizedIds: Set<Int> = categorizedMediaIds(),
+        adultOnly: Boolean = adultOnlyFilter,
+    ): List<Media> {
         val activeFormat = if (isNovel) "novel" else formatId
         val all = savedMap.values.flatten().distinctBy { it.id }
-        val byChip = when {
-            selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX) -> {
-                val catName = selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)
-                val ids = customCategories[catName]?.toSet() ?: return emptyList()
-                all.filter { it.id in ids }
-            }
-            selectedSavedFilterId == "reading" -> (savedMap["Reading"].orEmpty() + savedMap["Repeating"].orEmpty() + savedMap["Rereading"].orEmpty()).distinctBy { it.id }
-            selectedSavedFilterId == "completed" -> savedMap["Completed"].orEmpty().distinctBy { it.id }
-            selectedSavedFilterId == "on_hold" -> (savedMap["Paused"].orEmpty() + savedMap["On Hold"].orEmpty()).distinctBy { it.id }
-            selectedSavedFilterId == "planned" -> (savedMap["Planned"].orEmpty() + savedMap["Planning"].orEmpty() + savedMap["Considering"].orEmpty()).distinctBy { it.id }
+        if (selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX)) {
+            val catName = selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)
+            val ids = customCategories[catName]?.toSet() ?: return emptyList()
+            return all.filter { it.id in ids && matchesAdultFilter(it, adultOnly) }
+        }
+        val byChip = when (selectedSavedFilterId) {
+            "reading" -> (savedMap["Reading"].orEmpty() + savedMap["Repeating"].orEmpty() + savedMap["Rereading"].orEmpty()).distinctBy { it.id }
+            "completed" -> savedMap["Completed"].orEmpty().distinctBy { it.id }
+            "on_hold" -> (savedMap["Paused"].orEmpty() + savedMap["On Hold"].orEmpty()).distinctBy { it.id }
+            "planned" -> (savedMap["Planned"].orEmpty() + savedMap["Planning"].orEmpty() + savedMap["Considering"].orEmpty()).distinctBy { it.id }
             else -> all
         }
-        return byChip.filter { it.matchesZettaSearchFilter(activeFormat) }
+        return byChip.filter {
+            it.id !in categorizedIds &&
+                matchesAdultFilter(it, adultOnly) &&
+                it.matchesZettaSearchFilter(activeFormat)
+        }
     }
 
     @Composable
@@ -453,12 +473,45 @@ class MangaFragment : Fragment() {
         }
 
         val activeSortOption = remember(selectedSortId) { LibrarySortOption.fromId(selectedSortId) }
-
-        val savedItems by remember(savedMap, selectedSavedFilterId, activeLibraryFormat, customCategories, idMapperTick, activeSortOption) {
-            derivedStateOf { sortLibraryItems(filterSavedItems(activeLibraryFormat), activeSortOption) }
+        val categorizedIds = remember(customCategories) { customCategories.values.flatten().toSet() }
+        val toggleAdultOnly = {
+            val next = !adultOnlyFilter
+            adultOnlyFilter = next
+            val sortBy = if (selectedCloudFilterId == "score") Anilist.sortBy[0] else Anilist.sortBy[1]
+            reloadWithSort(sortBy = sortBy, formatId = activeLibraryFormat, includeAdult = next)
         }
 
-        val cloudItems by remember(selectedCloudFilterId, activeLibraryFormat, popularItems.size, idMapperTick, activeSortOption) {
+        val savedItems by remember(
+            savedMap,
+            selectedSavedFilterId,
+            activeLibraryFormat,
+            customCategories,
+            categorizedIds,
+            adultOnlyFilter,
+            idMapperTick,
+            activeSortOption,
+        ) {
+            derivedStateOf {
+                sortLibraryItems(
+                    filterSavedItems(
+                        formatId = activeLibraryFormat,
+                        categorizedIds = categorizedIds,
+                        adultOnly = adultOnlyFilter,
+                    ),
+                    activeSortOption,
+                )
+            }
+        }
+
+        val cloudItems by remember(
+            selectedCloudFilterId,
+            activeLibraryFormat,
+            popularItems.size,
+            categorizedIds,
+            adultOnlyFilter,
+            idMapperTick,
+            activeSortOption,
+        ) {
             derivedStateOf {
                 val base = when (selectedCloudFilterId) {
                     "releasing" -> popularItems.filter { zettaIsReleasing(it) }
@@ -468,13 +521,36 @@ class MangaFragment : Fragment() {
                     }
                     else -> popularItems.toList()
                 }
-                val filtered = base.filter { it.matchesZettaSearchFilter(activeLibraryFormat) }
+                val filtered = base.filter {
+                    it.id !in categorizedIds &&
+                        matchesAdultFilter(it, adultOnlyFilter) &&
+                        it.matchesZettaSearchFilter(activeLibraryFormat)
+                }
                 if (activeSortOption == LibrarySortOption.LAST_READ && selectedCloudFilterId == "popular") {
                     filtered
                 } else {
                     sortLibraryItems(filtered, activeSortOption)
                 }
             }
+        }
+
+        val visibleTrending = remember(trendingItems, categorizedIds, adultOnlyFilter) {
+            trendingItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
+        }
+        val visibleTrendingManga = remember(trendingMangaItems, categorizedIds, adultOnlyFilter) {
+            trendingMangaItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
+        }
+        val visibleTrendingManhwa = remember(trendingManhwaItems, categorizedIds, adultOnlyFilter) {
+            trendingManhwaItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
+        }
+        val visibleTrendingNovel = remember(trendingNovelItems, categorizedIds, adultOnlyFilter) {
+            trendingNovelItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
+        }
+        val visibleTopRated = remember(topRatedItems, categorizedIds, adultOnlyFilter) {
+            topRatedItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
+        }
+        val visibleLatest = remember(latestItems, categorizedIds, adultOnlyFilter) {
+            latestItems.filter { it.id !in categorizedIds && matchesAdultFilter(it, adultOnlyFilter) }
         }
 
         val screenTitle = if (isNovel) stringResource(R.string.novel) else "Library"
@@ -569,24 +645,33 @@ class MangaFragment : Fragment() {
                     }
                 },
                 trailingFilterContent = {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = ZettaTokens.Shapes.Pill,
-                        modifier = Modifier
-                            .clip(ZettaTokens.Shapes.Pill)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                ZettaTokens.Shapes.Pill,
-                            )
-                            .clickable { showNewCategoryDialog = true },
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "+",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        AdultOnlyTogglePill(
+                            selected = adultOnlyFilter,
+                            onClick = toggleAdultOnly,
                         )
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = ZettaTokens.Shapes.Pill,
+                            modifier = Modifier
+                                .clip(ZettaTokens.Shapes.Pill)
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    ZettaTokens.Shapes.Pill,
+                                )
+                                .clickable { showNewCategoryDialog = true },
+                        ) {
+                            Text(
+                                text = "+",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                 },
                 isLoading = savedLoading,
@@ -598,17 +683,25 @@ class MangaFragment : Fragment() {
                 },
                 errorMessage = savedError,
                 onRetry = { loadSavedLibrary() },
-                emptyMessage = if (selectedSavedFilterId == "all") {
-                    "No saved titles yet. Switch to Cloud to discover manga and novels."
-                } else if (selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX)) {
-                    "No titles in \"${selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)}\". Long-press a saved title to add it here."
-                } else {
-                    "No saved titles match this filter."
+                emptyMessage = when {
+                    adultOnlyFilter -> "No 18+ saved titles match this filter."
+                    selectedSavedFilterId == "all" ->
+                        "No saved titles yet. Switch to Cloud to discover manga and novels."
+                    selectedSavedFilterId.startsWith(CUSTOM_CAT_PREFIX) ->
+                        "No titles in \"${selectedSavedFilterId.removePrefix(CUSTOM_CAT_PREFIX)}\". Long-press a saved title to add it here."
+                    else -> "No saved titles match this filter."
                 },
-                emptyActionLabel = if (selectedSavedFilterId == "all") "Browse Cloud" else "Show all",
+                emptyActionLabel = when {
+                    adultOnlyFilter -> "Turn off 18+"
+                    selectedSavedFilterId == "all" -> "Browse Cloud"
+                    else -> "Show all"
+                },
                 onEmptyAction = {
-                    if (selectedSavedFilterId == "all") isSavedMode = false
-                    else selectedSavedFilterId = "all"
+                    when {
+                        adultOnlyFilter -> toggleAdultOnly()
+                        selectedSavedFilterId == "all" -> isSavedMode = false
+                        else -> selectedSavedFilterId = "all"
+                    }
                 },
                 includeBottomNavPadding = true,
                 extraBottomInsetPx = navBarHeight,
@@ -657,6 +750,12 @@ class MangaFragment : Fragment() {
                         else -> selectedCloudFilterId = chip.id
                     }
                 },
+                trailingFilterContent = {
+                    AdultOnlyTogglePill(
+                        selected = adultOnlyFilter,
+                        onClick = toggleAdultOnly,
+                    )
+                },
                 isLoading = isInitialLoading,
                 isLoadingMore = isLoadingMore,
                 isRefreshing = isRefreshing,
@@ -673,10 +772,16 @@ class MangaFragment : Fragment() {
                     errorMessage = null
                     Refresh.activity[this@MangaFragment.hashCode()]?.postValue(true)
                 },
-                emptyMessage = if (isNovel) "No novels found." else "No manga found.",
-                emptyActionLabel = "Browse Genres",
+                emptyMessage = when {
+                    adultOnlyFilter -> "No 18+ titles found."
+                    isNovel -> "No novels found."
+                    else -> "No manga found."
+                },
+                emptyActionLabel = if (adultOnlyFilter) "Turn off 18+" else "Browse Genres",
                 onEmptyAction = {
-                    if (service == MediaServiceType.COMICK) {
+                    if (adultOnlyFilter) {
+                        toggleAdultOnly()
+                    } else if (service == MediaServiceType.COMICK) {
                         ani.dantotsu.media.comick.ComickBrowseActivity.open(context, "MANGA")
                     } else {
                         ContextCompat.startActivity(
@@ -695,12 +800,12 @@ class MangaFragment : Fragment() {
                     ) {
                         modeToggle()
 
-                        if (trendingItems.isNotEmpty()) {
+                        if (visibleTrending.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth()) {
                                 ZettaSectionHeader(
                                     title = "Trending",
                                     actionLabel = "See all",
-                                    onAction = { openSeeAll(trendingItems, "Trending") },
+                                    onAction = { openSeeAll(visibleTrending, "Trending") },
                                     modifier = Modifier.padding(horizontal = 0.dp),
                                 )
                                 LazyRow(
@@ -709,7 +814,7 @@ class MangaFragment : Fragment() {
                                     horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
                                 ) {
                                     itemsIndexed(
-                                        items = trendingItems,
+                                        items = visibleTrending,
                                         key = { idx, item -> "manga_trending_${item.id}_$idx" },
                                     ) { idx, media ->
                                         ZettaRankedTrendingCard(
@@ -722,7 +827,7 @@ class MangaFragment : Fragment() {
                             }
                         }
 
-                        if (showStacks && stacks.isNotEmpty()) {
+                        if (!adultOnlyFilter && showStacks && stacks.isNotEmpty()) {
                             StackRow(
                                 title = stringResource(R.string.stacks),
                                 stacks = stacks,
@@ -730,19 +835,19 @@ class MangaFragment : Fragment() {
                             ) { openStack(context, it) }
                         }
 
-                        if (!isNovel && trendingMangaItems.isNotEmpty()) {
-                            BrowseHorizontalRow(stringResource(R.string.trending_manga), trendingMangaItems)
+                        if (!isNovel && visibleTrendingManga.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_manga), visibleTrendingManga)
                         }
-                        if (!isNovel && trendingManhwaItems.isNotEmpty()) {
-                            BrowseHorizontalRow(stringResource(R.string.trending_manhwa), trendingManhwaItems)
+                        if (!isNovel && visibleTrendingManhwa.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_manhwa), visibleTrendingManhwa)
                         }
-                        if ((isNovel || service != MediaServiceType.MANGABAKA && service != MediaServiceType.COMICK) && trendingNovelItems.isNotEmpty()) {
-                            BrowseHorizontalRow(stringResource(R.string.trending_novel), trendingNovelItems)
+                        if ((isNovel || service != MediaServiceType.MANGABAKA && service != MediaServiceType.COMICK) && visibleTrendingNovel.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.trending_novel), visibleTrendingNovel)
                         }
-                        if (topRatedItems.isNotEmpty()) {
-                            BrowseHorizontalRow(stringResource(R.string.top_rated), topRatedItems)
+                        if (visibleTopRated.isNotEmpty()) {
+                            BrowseHorizontalRow(stringResource(R.string.top_rated), visibleTopRated)
                         }
-                        if (latestItems.isNotEmpty()) {
+                        if (visibleLatest.isNotEmpty()) {
                             val latestTitle = stringResource(
                                 when {
                                     isNovel || service == MediaServiceType.MANGABAKA -> R.string.latest_releases
@@ -750,7 +855,7 @@ class MangaFragment : Fragment() {
                                     else -> R.string.most_favourite
                                 }
                             )
-                            BrowseHorizontalRow(latestTitle, latestItems)
+                            BrowseHorizontalRow(latestTitle, visibleLatest)
                         }
                     }
                 },
@@ -996,6 +1101,41 @@ class MangaFragment : Fragment() {
                 ),
                 color = content,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun AdultOnlyTogglePill(selected: Boolean, onClick: () -> Unit) {
+        val container = if (selected) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val border = if (selected) {
+            MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        }
+        val content = if (selected) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Surface(
+            color = container,
+            shape = ZettaTokens.Shapes.Pill,
+            modifier = Modifier
+                .clip(ZettaTokens.Shapes.Pill)
+                .border(1.dp, border, ZettaTokens.Shapes.Pill)
+                .clickable(onClick = onClick),
+        ) {
+            Text(
+                text = "18+",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = content,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
     }

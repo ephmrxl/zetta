@@ -852,6 +852,7 @@ class AnilistMangaViewModel : ViewModel() {
         onList: Boolean = true,
         countryOfOrigin: String? = null,
         forceRefresh: Boolean = false,
+        includeAdult: Boolean = PrefManager.getVal(PrefName.AdultOnly),
     ) {
         when (MediaServiceType.current()) {
             MediaServiceType.MANGABAKA -> {
@@ -869,6 +870,7 @@ class AnilistMangaViewModel : ViewModel() {
                     limit = 24,
                     sortBy = if (sort == Anilist.sortBy[0]) "score_desc" else "popularity_asc",
                     type = mbType,
+                    includeAdult = includeAdult,
                     forceRefresh = forceRefresh,
                 ).apply {
                     format = if (isNovelMode) "NOVEL" else null
@@ -913,7 +915,7 @@ class AnilistMangaViewModel : ViewModel() {
                 genres = genres,
                 format = anilistFormat,
                 countryOfOrigin = countryOfOrigin,
-                adultOnly = PrefManager.getVal(PrefName.AdultOnly)
+                adultOnly = includeAdult
             )
         )
     }
@@ -954,7 +956,8 @@ class AnilistMangaViewModel : ViewModel() {
                     query = r.search,
                     page = r.page + 1,
                     limit = 24,
-                    type = mbType
+                    type = mbType,
+                    includeAdult = r.isAdult,
                 ).apply {
                     format = r.format
                     countryOfOrigin = r.countryOfOrigin
