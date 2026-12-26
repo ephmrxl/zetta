@@ -43,11 +43,9 @@
 
 ## Screenshots
 
-| Home | Search | Library | Media Details |
+| Home | Search | Library | Settings |
 | :---: | :---: | :---: | :---: |
-| *Coming soon (`docs/assets/`)* | *Coming soon (`docs/assets/`)* | *Coming soon (`docs/assets/`)* | *Coming soon (`docs/assets/`)* |
-
-> Device screenshots can be placed in `docs/assets/` and linked directly in the table above.
+| <img src="docs/assets/screenshot-home.jpg" width="210" alt="Zetta Home screen" /> | <img src="docs/assets/screenshot-search.jpg" width="210" alt="Zetta Search screen" /> | <img src="docs/assets/screenshot-library.jpg" width="210" alt="Zetta Library screen" /> | <img src="docs/assets/screenshot-settings.jpg" width="210" alt="Zetta Settings screen" /> |
 
 ## Installation & Updates
 
