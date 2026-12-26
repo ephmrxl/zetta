@@ -73,17 +73,22 @@ class ZettaWidgetConfigureActivity : AppCompatActivity() {
             return
         }
 
+        val manager = AppWidgetManager.getInstance(this)
+        val extraVariant = intent?.getStringExtra(ZettaWidgetProvider.EXTRA_VARIANT)?.let {
+            ZettaWidgetVariant.fromId(it)
+        }
+        val variant = extraVariant ?: ZettaWidgetProvider.resolveVariant(this, manager, appWidgetId)
         val initialConfig = ZettaWidgetPrefs.loadConfig(this, appWidgetId)
 
         setContent {
             DantotsuTheme {
                 ZettaWidgetConfigureScreen(
+                    variant = variant,
                     initialConfig = initialConfig,
                     onCancel = { finish() },
                     onSave = { config ->
                         ZettaWidgetPrefs.saveConfig(this, appWidgetId, config)
-                        val manager = AppWidgetManager.getInstance(this)
-                        ZettaWidgetProvider.updateAppWidget(this, manager, appWidgetId)
+                        ZettaWidgetProvider.updateAppWidget(this, manager, appWidgetId, variant)
                         val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                         setResult(Activity.RESULT_OK, resultValue)
                         finish()
@@ -96,6 +101,7 @@ class ZettaWidgetConfigureActivity : AppCompatActivity() {
 
 @Composable
 private fun ZettaWidgetConfigureScreen(
+    variant: ZettaWidgetVariant,
     initialConfig: ZettaWidgetConfig,
     onCancel: () -> Unit,
     onSave: (ZettaWidgetConfig) -> Unit,
@@ -127,7 +133,7 @@ private fun ZettaWidgetConfigureScreen(
                     color = Color.White,
                 )
                 Text(
-                    text = "2×3 Liquid Glass • Manga & Novels",
+                    text = "${variant.label} • Liquid Glass • Manga & Novels",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0x99FFFFFF),
                 )

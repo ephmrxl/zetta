@@ -4,20 +4,20 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/zetta_widget_glass_bg"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Header row: Source label + subtle controls -->
+        <!-- Header row: source label + subtle glass controls -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="26dp"
+            android:layout_height="24dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingBottom="4dp">
+            android:paddingBottom="2dp">
 
             <TextView
                 android:id="@+id/zetta_widget_source_label"
@@ -26,17 +26,17 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.02"
                 android:maxLines="1"
-                android:text="Continue Reading"
+                android:text="Continue"
                 android:textColor="#E6FFFFFF"
-                android:textSize="11.5sp"
-                android:letterSpacing="0.03" />
+                android:textSize="10.5sp" />
 
             <ImageButton
                 android:id="@+id/zetta_widget_prev"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginEnd="5dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="3dp"
                 android:background="@drawable/zetta_widget_glass_button"
                 android:contentDescription="Previous item"
                 android:padding="3dp"
@@ -45,9 +45,9 @@
 
             <ImageButton
                 android:id="@+id/zetta_widget_next"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="3dp"
                 android:background="@drawable/zetta_widget_glass_button"
                 android:contentDescription="Next item"
                 android:padding="3dp"
@@ -56,30 +56,27 @@
 
             <ImageButton
                 android:id="@+id/zetta_widget_settings"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:background="@drawable/zetta_widget_glass_button"
                 android:contentDescription="Configure widget"
                 android:padding="4dp"
                 android:scaleType="centerInside"
-                android:src="@drawable/ic_round_settings_24"
-                android:tint="#CCFFFFFF" />
+                android:src="@drawable/ic_zetta_widget_settings" />
         </LinearLayout>
 
-        <!-- Auto-scrolling carousel flipper -->
+        <!-- Vertical manual card flipper (autoStart disabled) -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginTop="4dp"
             android:layout_weight="1">
 
             <AdapterViewFlipper
                 android:id="@+id/zetta_widget_flipper"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:autoStart="true"
-                android:flipInterval="6000"
-                android:inAnimation="@animator/zetta_widget_slide_in"
-                android:outAnimation="@animator/zetta_widget_slide_out" />
+                android:autoStart="false" />
 
             <LinearLayout
                 android:id="@+id/zetta_widget_empty"
@@ -87,23 +84,26 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:orientation="vertical"
+                android:padding="6dp"
                 android:visibility="gone">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
                     android:text="Nothing here yet"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Open Zetta to sync manga &amp; novels"
+                    android:layout_marginTop="3dp"
+                    android:gravity="center"
+                    android:text="Open Zetta to sync"
                     android:textColor="#88FFFFFF"
-                    android:textSize="11sp" />
+                    android:textSize="10.5sp" />
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>

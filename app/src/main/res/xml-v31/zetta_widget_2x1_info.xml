@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="ani.dantotsu.widgets.zetta.ZettaWidgetConfigureActivity"
+    android:description="@string/zetta_widget_2x1_description"
+    android:initialKeyguardLayout="@layout/widget_zetta_2x1"
+    android:initialLayout="@layout/widget_zetta_2x1"
+    android:minHeight="40dp"
+    android:minResizeHeight="40dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="110dp"
+    android:previewImage="@drawable/continue_widget_preview"
+    android:previewLayout="@layout/widget_zetta_2x1"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="1"
+    android:targetCellWidth="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

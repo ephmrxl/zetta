@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/zetta_widget_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp">
+
+    <!-- Tall 2:3 cover poster on top with #6BF170 new/releasing dot -->
+    <FrameLayout
+        android:layout_width="96dp"
+        android:layout_height="144dp">
+
+        <ImageView
+            android:id="@+id/zetta_widget_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/zetta_widget_cover_placeholder"
+            android:contentDescription="Cover poster"
+            android:scaleType="centerCrop" />
+
+        <ImageView
+            android:id="@+id/zetta_widget_releasing_dot"
+            android:layout_width="11dp"
+            android:layout_height="11dp"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="6dp"
+            android:contentDescription="New update"
+            android:src="@drawable/zetta_widget_releasing_dot"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Format badge, title, and chapter/progress info below -->
+    <TextView
+        android:id="@+id/zetta_widget_format"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.08"
+        android:maxLines="1"
+        android:text="MANGA"
+        android:textColor="#FFB49BFF"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/zetta_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_horizontal"
+        android:lineSpacingMultiplier="1.05"
+        android:maxLines="2"
+        android:text="Title"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/zetta_widget_progress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:gravity="center_horizontal"
+        android:maxLines="1"
+        android:text="Ch. 12 / 45"
+        android:textColor="#B8FFFFFF"
+        android:textSize="10.5sp" />
+</LinearLayout>

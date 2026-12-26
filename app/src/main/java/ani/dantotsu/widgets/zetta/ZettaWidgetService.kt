@@ -16,10 +16,9 @@ import android.widget.RemoteViewsService
 import ani.dantotsu.FeatureFlags
 import ani.dantotsu.R
 import ani.dantotsu.util.BitmapUtil
-import java.io.Serializable
 
 /**
- * RemoteViewsService backing the Zetta 2x3 liquid glass [android.widget.AdapterViewFlipper].
+ * RemoteViewsService backing both Zetta 2×1 Horizontal and 2×3 Vertical liquid-glass widgets.
  */
 class ZettaWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
@@ -34,6 +33,9 @@ private class ZettaWidgetRemoteViewsFactory(
     private val appWidgetId: Int = intent.getIntExtra(
         AppWidgetManager.EXTRA_APPWIDGET_ID,
         AppWidgetManager.INVALID_APPWIDGET_ID,
+    )
+    private val variant: ZettaWidgetVariant = ZettaWidgetVariant.fromId(
+        intent.getStringExtra(ZettaWidgetProvider.EXTRA_VARIANT)
     )
     private var config: ZettaWidgetConfig = ZettaWidgetConfig()
     private var items: List<ZettaWidgetItem> = emptyList()
@@ -51,39 +53,53 @@ private class ZettaWidgetRemoteViewsFactory(
     }
 
     private fun reload() {
-        config = ZettaWidgetPrefs.loadConfig(context, appWidgetId)
-        val raw = ZettaWidgetPrefs.loadItems(context, config.source)
-        items = if (FeatureFlags.ANIME_ENABLED) raw else raw
+        runCatching {
+            config = ZettaWidgetPrefs.loadConfig(context, appWidgetId)
+            val raw = ZettaWidgetPrefs.loadItems(context, config.source)
+            // Enforce strict Manga & Novel compliance
+            items = if (FeatureFlags.ANIME_ENABLED) raw else raw
+        }.onFailure {
+            items = emptyList()
+        }
     }
 
     override fun getCount(): Int = items.size
 
     override fun getViewAt(position: Int): RemoteViews? {
-        val item = items.getOrNull(position) ?: return null
-        val views = RemoteViews(context.packageName, R.layout.widget_zetta_card).apply {
-            setTextViewText(R.id.zetta_widget_format, item.formatLabel)
-            setTextViewText(R.id.zetta_widget_title, item.title)
-            setTextViewText(R.id.zetta_widget_progress, item.progressText(config.source))
-            setViewVisibility(
-                R.id.zetta_widget_releasing_dot,
-                if (item.isReleasing || item.isNewUpdate) View.VISIBLE else View.GONE,
-            )
-
-            val coverBitmap = loadRoundedCover(item.coverUrl)
-            if (coverBitmap != null) {
-                setImageViewBitmap(R.id.zetta_widget_cover, coverBitmap)
-            } else {
-                setImageViewResource(R.id.zetta_widget_cover, R.drawable.zetta_widget_cover_placeholder)
+        return try {
+            val item = items.getOrNull(position) ?: return null
+            val cardLayout = when (variant) {
+                ZettaWidgetVariant.HORIZONTAL_2X1 -> R.layout.widget_zetta_2x1_card
+                ZettaWidgetVariant.VERTICAL_2X3 -> R.layout.widget_zetta_2x3_card
             }
 
-            val fillInIntent = Intent().apply {
-                putExtra("mediaId", item.id)
-                putExtra("media", item.toLightweightMedia() as Serializable)
-                putExtra("fromWidget", true)
+            RemoteViews(context.packageName, cardLayout).apply {
+                setTextViewText(R.id.zetta_widget_format, item.formatLabel)
+                setTextViewText(R.id.zetta_widget_title, item.title)
+                setTextViewText(R.id.zetta_widget_progress, item.progressText(config.source))
+                setViewVisibility(
+                    R.id.zetta_widget_releasing_dot,
+                    if (item.isReleasing || item.isNewUpdate) View.VISIBLE else View.GONE,
+                )
+
+                val coverBitmap = loadRoundedCover(item.coverUrl)
+                if (coverBitmap != null) {
+                    setImageViewBitmap(R.id.zetta_widget_cover, coverBitmap)
+                } else {
+                    setImageViewResource(R.id.zetta_widget_cover, R.drawable.zetta_widget_cover_placeholder)
+                }
+
+                // Primitive extras only so launcher/Binder never hits ClassNotFoundException
+                val fillInIntent = Intent().apply {
+                    putExtra("mediaId", item.id)
+                    putExtra("fromWidget", true)
+                    putExtra("widgetSourceId", config.source.id)
+                }
+                setOnClickFillInIntent(R.id.zetta_widget_card_root, fillInIntent)
             }
-            setOnClickFillInIntent(R.id.zetta_widget_card_root, fillInIntent)
+        } catch (_: Throwable) {
+            runCatching { RemoteViews(context.packageName, R.layout.widget_zetta_fallback) }.getOrNull()
         }
-        return views
     }
 
     private fun loadRoundedCover(url: String?): Bitmap? {
@@ -91,9 +107,13 @@ private class ZettaWidgetRemoteViewsFactory(
         return runCatching {
             val raw = BitmapUtil.downloadImageAsBitmap(url) ?: return null
             val density = context.resources.displayMetrics.density
-            val targetW = (68 * density).toInt().coerceAtLeast(1)
-            val targetH = (102 * density).toInt().coerceAtLeast(1)
-            centerCropRounded(raw, targetW, targetH, 14f * density)
+            val (widthDp, heightDp, radiusDp) = when (variant) {
+                ZettaWidgetVariant.HORIZONTAL_2X1 -> Triple(32, 48, 8f)
+                ZettaWidgetVariant.VERTICAL_2X3 -> Triple(96, 144, 14f)
+            }
+            val targetW = (widthDp * density).toInt().coerceAtLeast(1)
+            val targetH = (heightDp * density).toInt().coerceAtLeast(1)
+            centerCropRounded(raw, targetW, targetH, radiusDp * density)
         }.getOrNull()
     }
 

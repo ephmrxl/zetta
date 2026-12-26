@@ -223,6 +223,12 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         val id = intent.getIntExtra("mediaId", -1).takeIf { it != -1 }
             ?: savedId
             ?: -1
+        if (id != -1 && resolvedMedia.name == "No media found" && intent.getBooleanExtra("fromWidget", false)) {
+            val sourceId = intent.getStringExtra("widgetSourceId")
+            ani.dantotsu.widgets.zetta.ZettaWidgetPrefs.findItemById(this, id, sourceId)?.let { item ->
+                resolvedMedia = item.toLightweightMedia()
+            }
+        }
         if (id != -1 && resolvedMedia.name == "No media found") {
             resolvedMedia = fetchRescueMedia(id)
         }

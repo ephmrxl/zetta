@@ -128,9 +128,9 @@
                 android:resource="@xml/continue_widget_info" />
         </receiver>
         <receiver
-            android:name=".widgets.zetta.ZettaWidgetProvider"
+            android:name=".widgets.zetta.ZettaWidget2x1Provider"
             android:exported="true"
-            android:label="@string/zetta_widget_label">
+            android:label="@string/zetta_widget_2x1_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="ani.dantotsu.widgets.zetta.ACTION_PREV" />
@@ -140,7 +140,22 @@
 
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/zetta_widget_info" />
+                android:resource="@xml/zetta_widget_2x1_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.zetta.ZettaWidget2x3Provider"
+            android:exported="true"
+            android:label="@string/zetta_widget_2x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_PREV" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_NEXT" />
+                <action android:name="ani.dantotsu.widgets.zetta.ACTION_REFRESH" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zetta_widget_2x3_info" />
         </receiver>
         <activity
             android:name=".widgets.zetta.ZettaWidgetConfigureActivity"
@@ -703,7 +718,7 @@
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <service
             android:name=".widgets.zetta.ZettaWidgetService"
-            android:exported="true"
+            android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <service
             android:name="eu.kanade.tachiyomi.extension.util.ExtensionInstallService"

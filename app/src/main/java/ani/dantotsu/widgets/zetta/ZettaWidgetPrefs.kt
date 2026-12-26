@@ -39,6 +39,23 @@ enum class ZettaWidgetInterval(val ms: Int, val label: String) {
     }
 }
 
+/**
+ * Supported Zetta liquid-glass home screen widget size variants.
+ */
+enum class ZettaWidgetVariant(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    HORIZONTAL_2X1("2x1", "2×1 Horizontal", "2×1"),
+    VERTICAL_2X3("2x3", "2×3 Vertical", "2×3");
+
+    companion object {
+        fun fromId(id: String?): ZettaWidgetVariant =
+            entries.firstOrNull { it.id == id } ?: VERTICAL_2X3
+    }
+}
+
 data class ZettaWidgetConfig(
     val source: ZettaWidgetSource = ZettaWidgetSource.CONTINUE_READING,
     val interval: ZettaWidgetInterval = ZettaWidgetInterval.SIX_SEC,
@@ -239,6 +256,23 @@ object ZettaWidgetPrefs {
             if (items.isNotEmpty()) return items
         }
         return emptyList()
+    }
+
+    fun findItemById(
+        context: Context,
+        id: Int,
+        preferredSourceId: String? = null,
+    ): ZettaWidgetItem? {
+        val prefs = context.getSharedPreferences(PREFS_DATA, Context.MODE_PRIVATE)
+        val orderedSources = buildList {
+            preferredSourceId?.let { add(ZettaWidgetSource.fromId(it)) }
+            ZettaWidgetSource.entries.forEach { if (it !in this) add(it) }
+        }
+        for (source in orderedSources) {
+            val match = parseItems(prefs.getString(dataKey(source), null)).firstOrNull { it.id == id }
+            if (match != null) return match
+        }
+        return null
     }
 
     private fun parseItems(raw: String?): List<ZettaWidgetItem> {

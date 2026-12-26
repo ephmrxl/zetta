@@ -1886,6 +1886,10 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
         <item quantity="other">%d updates in the last 6 months</item>
     </plurals>
     <string name="less">Less</string>
-    <string name="zetta_widget_label">Zetta Carousel</string>
-    <string name="zetta_widget_description">2×3 liquid glass carousel for manga and novels</string>
+    <string name="zetta_widget_label">Zetta</string>
+    <string name="zetta_widget_description">Liquid glass manga &amp; novel widget</string>
+    <string name="zetta_widget_2x1_label">Zetta (2×1 Horizontal)</string>
+    <string name="zetta_widget_2x1_description">Compact 2×1 liquid glass carousel for manga and novels</string>
+    <string name="zetta_widget_2x3_label">Zetta (2×3 Vertical)</string>
+    <string name="zetta_widget_2x3_description">Vertical 2×3 liquid glass poster widget for manga and novels</string>
 </resources>
