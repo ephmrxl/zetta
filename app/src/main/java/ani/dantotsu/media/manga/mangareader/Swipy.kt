@@ -8,7 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
-import kotlin.math.abs
+import androidx.viewpager2.widget.ViewPager2
 
 class Swipy @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -39,6 +39,8 @@ class Swipy @JvmOverloads constructor(
     private var isBeingDragged = false
     private var initialDown = 0f
     private var initialMotion = 0f
+    private var canScrollPositive = false
+    private var canScrollNegative = false
 
     private enum class VerticalPosition { Top, None, Bottom }
     private enum class HorizontalPosition { Left, None, Right }
@@ -48,39 +50,39 @@ class Swipy @JvmOverloads constructor(
 
     private fun childCanScroll(view: View, direction: Int): Boolean {
         canChildScrollCallback?.let { return it(direction, vertical) }
-        return if (vertical) view.canScrollVertically(direction) else view.canScrollHorizontally(direction)
+        val target = if (view is ViewPager2) view.getChildAt(0) ?: view else view
+        return if (vertical) target.canScrollVertically(direction) else target.canScrollHorizontally(direction)
     }
 
     private fun setChildPosition() {
-        child?.let {
-            val canPos = childCanScroll(it, 1)
-            val canNeg = childCanScroll(it, -1)
-            if (vertical) {
-                verticalPos = when {
-                    !canPos && !canNeg -> {
-                        if (initialDown > Resources.getSystem().displayMetrics.heightPixels / 2)
-                            VerticalPosition.Bottom
-                        else
-                            VerticalPosition.Top
-                    }
-
-                    !canPos -> VerticalPosition.Bottom
-                    !canNeg -> VerticalPosition.Top
-                    else -> VerticalPosition.None
+        val target = child ?: return
+        canScrollPositive = childCanScroll(target, 1)
+        canScrollNegative = childCanScroll(target, -1)
+        if (vertical) {
+            verticalPos = when {
+                !canScrollPositive && !canScrollNegative -> {
+                    if (initialDown > Resources.getSystem().displayMetrics.heightPixels / 2f)
+                        VerticalPosition.Bottom
+                    else
+                        VerticalPosition.Top
                 }
-            } else {
-                horizontalPos = when {
-                    !canPos && !canNeg -> {
-                        if (initialDown > Resources.getSystem().displayMetrics.widthPixels / 2)
-                            HorizontalPosition.Right
-                        else
-                            HorizontalPosition.Left
-                    }
 
-                    !canPos -> HorizontalPosition.Right
-                    !canNeg -> HorizontalPosition.Left
-                    else -> HorizontalPosition.None
+                !canScrollPositive -> VerticalPosition.Bottom
+                !canScrollNegative -> VerticalPosition.Top
+                else -> VerticalPosition.None
+            }
+        } else {
+            horizontalPos = when {
+                !canScrollPositive && !canScrollNegative -> {
+                    if (initialDown > Resources.getSystem().displayMetrics.widthPixels / 2f)
+                        HorizontalPosition.Right
+                    else
+                        HorizontalPosition.Left
                 }
+
+                !canScrollPositive -> HorizontalPosition.Right
+                !canScrollNegative -> HorizontalPosition.Left
+                else -> HorizontalPosition.None
             }
         }
     }
@@ -99,19 +101,23 @@ class Swipy @JvmOverloads constructor(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!isEnabled || canChildScroll()) return false
+        if (!isEnabled) return false
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = ev.getPointerId(0)
                 initialDown = if (vertical) ev.getY(0) else ev.getX(0)
                 isBeingDragged = false
+                setChildPosition()
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (activePointerId == INVALID_POINTER) return false
                 val pointerIndex = ev.findPointerIndex(activePointerId)
-                if (pointerIndex >= 0) {
-                    startDragging(if (vertical) ev.getY(pointerIndex) else ev.getX(pointerIndex))
+                if (pointerIndex < 0) return false
+                val pos = if (vertical) ev.getY(pointerIndex) else ev.getX(pointerIndex)
+                if (!canChildScroll()) {
+                    startDragging(pos)
                 }
             }
 
@@ -126,20 +132,25 @@ class Swipy @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (!isEnabled || canChildScroll()) return false
+        if (!isEnabled) return false
 
         val pointerIndex: Int
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = ev.getPointerId(0)
+                initialDown = if (vertical) ev.getY(0) else ev.getX(0)
                 isBeingDragged = false
+                if (canChildScroll()) return false
             }
 
             MotionEvent.ACTION_MOVE -> {
                 pointerIndex = ev.findPointerIndex(activePointerId)
                 if (pointerIndex >= 0) {
                     val pos = if (vertical) ev.getY(pointerIndex) else ev.getX(pointerIndex)
-                    startDragging(pos)
+                    if (!isBeingDragged) {
+                        if (canChildScroll()) return false
+                        startDragging(pos)
+                    }
                     if (isBeingDragged) handleDrag(pos)
                 }
             }
@@ -151,49 +162,78 @@ class Swipy @JvmOverloads constructor(
 
             MotionEvent.ACTION_POINTER_UP -> onSecondaryPointerUp(ev)
             MotionEvent.ACTION_UP -> {
+                val wasDragging = isBeingDragged
+                isBeingDragged = false
                 resetSwipes()
                 pointerIndex = ev.findPointerIndex(activePointerId)
-                if (pointerIndex >= 0) finishSpinner(
-                    if (vertical) ev.getY(pointerIndex) else ev.getX(
-                        pointerIndex
+                if (wasDragging && pointerIndex >= 0) {
+                    finishSpinner(
+                        if (vertical) ev.getY(pointerIndex) else ev.getX(pointerIndex)
                     )
-                )
+                }
                 activePointerId = INVALID_POINTER
                 return false
             }
 
-            MotionEvent.ACTION_CANCEL -> return false
+            MotionEvent.ACTION_CANCEL -> {
+                isBeingDragged = false
+                resetSwipes()
+                activePointerId = INVALID_POINTER
+                return false
+            }
         }
         return true
     }
 
     private fun startDragging(pos: Float) {
-        val posDiff =
-            if ((vertical && verticalPos == VerticalPosition.Top) || (!vertical && horizontalPos == HorizontalPosition.Left))
-                pos - initialDown
-            else
-                initialDown - pos
-        if (posDiff > touchSlop && !isBeingDragged) {
-            initialMotion = initialDown + touchSlop
+        if (isBeingDragged) return
+        val delta = pos - initialDown
+        if (!canScrollPositive && !canScrollNegative) {
+            if (delta > touchSlop) {
+                if (vertical) verticalPos = VerticalPosition.Top else horizontalPos = HorizontalPosition.Left
+                initialMotion = initialDown + touchSlop
+                isBeingDragged = true
+            } else if (delta < -touchSlop) {
+                if (vertical) verticalPos = VerticalPosition.Bottom else horizontalPos = HorizontalPosition.Right
+                initialMotion = initialDown - touchSlop
+                isBeingDragged = true
+            }
+            return
+        }
+        val atStartEdge = (vertical && verticalPos == VerticalPosition.Top) ||
+            (!vertical && horizontalPos == HorizontalPosition.Left)
+        val posDiff = if (atStartEdge) delta else -delta
+        if (posDiff > touchSlop) {
+            initialMotion = if (atStartEdge) initialDown + touchSlop else initialDown - touchSlop
             isBeingDragged = true
         }
     }
 
+    private fun signedOverscroll(pos: Float): Float {
+        val atStartEdge = (vertical && verticalPos == VerticalPosition.Top) ||
+            (!vertical && horizontalPos == HorizontalPosition.Left)
+        val raw = if (atStartEdge) pos - initialMotion else initialMotion - pos
+        return raw.coerceAtLeast(0f)
+    }
+
     private fun handleDrag(pos: Float) {
-        val overscroll = abs((pos - initialMotion) * DRAG_RATE)
-        parent.requestDisallowInterceptTouchEvent(true)
+        val rawDrag = signedOverscroll(pos)
+        val overscroll = rawDrag * DRAG_RATE
+        parent?.requestDisallowInterceptTouchEvent(true)
         if (vertical) {
             val totalDragDistance = Resources.getSystem().displayMetrics.heightPixels / dragDivider
+            val progress = (overscroll * 2f) / totalDragDistance
             if (verticalPos == VerticalPosition.Top)
-                topBeingSwiped.invoke(overscroll * 2 / totalDragDistance)
+                topBeingSwiped.invoke(progress)
             else
-                bottomBeingSwiped.invoke(overscroll * 2 / totalDragDistance)
+                bottomBeingSwiped.invoke(progress)
         } else {
             val totalDragDistance = Resources.getSystem().displayMetrics.widthPixels / dragDivider
+            val progress = (overscroll * 2f) / totalDragDistance
             if (horizontalPos == HorizontalPosition.Left)
-                leftBeingSwiped.invoke(overscroll / totalDragDistance)
+                leftBeingSwiped.invoke(progress)
             else
-                rightBeingSwiped.invoke(overscroll / totalDragDistance)
+                rightBeingSwiped.invoke(progress)
         }
     }
 
@@ -208,9 +248,9 @@ class Swipy @JvmOverloads constructor(
     }
 
     private fun finishSpinner(overscrollDistance: Float) {
+        val swipeDistance = signedOverscroll(overscrollDistance)
         if (vertical) {
             val totalDragDistance = Resources.getSystem().displayMetrics.heightPixels / dragDivider
-            val swipeDistance = abs(overscrollDistance - initialMotion)
             if (swipeDistance > totalDragDistance) {
                 if (verticalPos == VerticalPosition.Top)
                     onTopSwiped.invoke()
@@ -219,7 +259,6 @@ class Swipy @JvmOverloads constructor(
             }
         } else {
             val totalDragDistance = Resources.getSystem().displayMetrics.widthPixels / dragDivider
-            val swipeDistance = abs(overscrollDistance - initialMotion)
             if (swipeDistance > totalDragDistance) {
                 if (horizontalPos == HorizontalPosition.Left)
                     onLeftSwiped.invoke()

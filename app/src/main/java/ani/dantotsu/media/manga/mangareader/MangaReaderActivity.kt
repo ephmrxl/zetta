@@ -460,6 +460,8 @@ class MangaReaderActivity : AppCompatActivity() {
     }
 
     private fun changeChapter(index: Int) {
+        if (index !in chaptersArr.indices) return
+        if (supportFragmentManager.findFragmentByTag("dialog") != null) return
         mangaCache.clear()
         PrefManager.setCustomVal(
             "${media.id}_${chaptersArr[currentChapterIndex]}",
@@ -813,13 +815,13 @@ class MangaReaderActivity : AppCompatActivity() {
         }
         binding.mangaReaderSwipy.topBeingSwiped = { value ->
             binding.TopSwipeContainer.apply {
-                alpha = value
+                alpha = value.coerceIn(0f, 1f)
                 translationY = -height.dp * (1 - min(value, 1f))
             }
         }
         binding.mangaReaderSwipy.bottomBeingSwiped = { value ->
             binding.BottomSwipeContainer.apply {
-                alpha = value
+                alpha = value.coerceIn(0f, 1f)
                 translationY = height.dp * (1 - min(value, 1f))
             }
         }
@@ -849,13 +851,13 @@ class MangaReaderActivity : AppCompatActivity() {
         }
         binding.mangaReaderSwipy.leftBeingSwiped = { value ->
             binding.LeftSwipeContainer.apply {
-                alpha = value
+                alpha = value.coerceIn(0f, 1f)
                 translationX = -width.dp * (1 - min(value, 1f))
             }
         }
         binding.mangaReaderSwipy.rightBeingSwiped = { value ->
             binding.RightSwipeContainer.apply {
-                alpha = value
+                alpha = value.coerceIn(0f, 1f)
                 translationX = width.dp * (1 - min(value, 1f))
             }
         }
@@ -873,7 +875,7 @@ class MangaReaderActivity : AppCompatActivity() {
         binding.mangaReaderRecyclerContainer.visibility = View.GONE
         binding.mangaReaderPager.visibility = View.GONE
         binding.mangaReaderWebGpuContainer.visibility = View.VISIBLE
-        binding.mangaReaderSwipy.isEnabled = true
+        binding.mangaReaderSwipy.isEnabled = defaultSettings.overScrollMode
 
         val isContinuous = defaultSettings.layout != PAGED
         val isVertical = defaultSettings.direction == TOP_TO_BOTTOM || defaultSettings.direction == BOTTOM_TO_TOP
@@ -1243,7 +1245,7 @@ class MangaReaderActivity : AppCompatActivity() {
             setupWebGpuRenderer(currentPage)
         } else {
             binding.mangaReaderSwipy.canChildScrollCallback = null
-            binding.mangaReaderSwipy.isEnabled = true
+            binding.mangaReaderSwipy.isEnabled = defaultSettings.overScrollMode
             if (webGpuReaderView != null) {
                 webGpuReaderView?.destroy()
                 webGpuReaderView = null
@@ -2026,6 +2028,7 @@ class MangaReaderActivity : AppCompatActivity() {
             chaptersTitleArr.getOrNull(currentChapterIndex + 1) ?: ""
         binding.mangaReaderPrevChap.text =
             chaptersTitleArr.getOrNull(currentChapterIndex - 1) ?: ""
+        setupSwipeNavigation()
 
         maxChapterPage = totalPages.toLong()
         PrefManager.setCustomVal("${media.id}_${chapter.number}_max", maxChapterPage)
