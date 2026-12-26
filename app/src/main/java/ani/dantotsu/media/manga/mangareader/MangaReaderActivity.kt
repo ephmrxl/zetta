@@ -816,13 +816,13 @@ class MangaReaderActivity : AppCompatActivity() {
         binding.mangaReaderSwipy.topBeingSwiped = { value ->
             binding.TopSwipeContainer.apply {
                 alpha = value.coerceIn(0f, 1f)
-                translationY = -height.dp * (1 - min(value, 1f))
+                translationY = -height.toFloat() * (1f - min(value, 1f))
             }
         }
         binding.mangaReaderSwipy.bottomBeingSwiped = { value ->
             binding.BottomSwipeContainer.apply {
                 alpha = value.coerceIn(0f, 1f)
-                translationY = height.dp * (1 - min(value, 1f))
+                translationY = height.toFloat() * (1f - min(value, 1f))
             }
         }
     }
@@ -852,13 +852,13 @@ class MangaReaderActivity : AppCompatActivity() {
         binding.mangaReaderSwipy.leftBeingSwiped = { value ->
             binding.LeftSwipeContainer.apply {
                 alpha = value.coerceIn(0f, 1f)
-                translationX = -width.dp * (1 - min(value, 1f))
+                translationX = -width.toFloat() * (1f - min(value, 1f))
             }
         }
         binding.mangaReaderSwipy.rightBeingSwiped = { value ->
             binding.RightSwipeContainer.apply {
                 alpha = value.coerceIn(0f, 1f)
-                translationX = width.dp * (1 - min(value, 1f))
+                translationX = width.toFloat() * (1f - min(value, 1f))
             }
         }
     }
@@ -896,6 +896,7 @@ class MangaReaderActivity : AppCompatActivity() {
             webGpuReaderView = newGpu
         }
         binding.mangaReaderSwipy.child = webGpuReaderView?.viewer
+        binding.mangaReaderSwipy.isZoomedCallback = null
         binding.mangaReaderSwipy.canChildScrollCallback = { dir, vertical ->
             webGpuReaderView?.canScrollInDirection(dir, vertical) ?: false
         }
@@ -1121,6 +1122,9 @@ class MangaReaderActivity : AppCompatActivity() {
         binding.mangaReaderRecycler.apply {
             clearOnScrollListeners()
             binding.mangaReaderSwipy.child = this
+            binding.mangaReaderSwipy.isZoomedCallback = {
+                binding.mangaReaderRecyclerContainer.controller.state.zoom > 1.05f
+            }
             adapter = imageAdapter
             layoutManager = manager
             setOnTouchListener { _, event ->
