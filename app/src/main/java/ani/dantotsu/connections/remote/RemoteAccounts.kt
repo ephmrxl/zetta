@@ -61,8 +61,7 @@ internal object RemoteAccounts {
         message.optJSONObject(Service.ANILIST.name)?.optString("token")?.takeIf { it.isNotBlank() }
             ?.let { Anilist.saveToken(it) }
         message.optJSONObject(Service.MANGABAKA.name)?.let { entry ->
-            // the expiry is already a time, so it is stored as is rather than through saveResponse
-            PrefManager.setVal(PrefName.MangaBakaToken, json.decodeFromString(MangaBakaToken.serializer(), entry.getString("token")))
+            MangaBaka.saveResponse(json.decodeFromString(MangaBakaToken.serializer(), entry.getString("token")))
             saveProfile(entry, PrefName.MangaBakaUserName, PrefName.MangaBakaAvatar, PrefName.MangaBakaUserId)
         }
         message.optJSONObject(Service.COMICK.name)?.let { entry ->
@@ -77,7 +76,7 @@ internal object RemoteAccounts {
         PrefManager.setVal(id, entry.optString("id"))
     }
 
-    private fun mangaBakaToken() = PrefManager.getNullableVal<MangaBakaToken>(PrefName.MangaBakaToken, null)
+    private fun mangaBakaToken() = MangaBaka.loadSavedToken()
 
     private fun comickToken() = PrefManager.getNullableVal<ComickToken>(PrefName.ComickToken, null)
 

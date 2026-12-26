@@ -122,9 +122,7 @@ class MangaBakaLibraryLists {
                 else -> client.delete(url, headers = headers)
             }
         }
-        var res = once()
-        if (res.code == 401 && MangaBaka.refreshToken() != null) res = once()
-        return res
+        return once()
     }
 
     private fun mapList(o: JsonObject): MangaBakaLibraryList? {

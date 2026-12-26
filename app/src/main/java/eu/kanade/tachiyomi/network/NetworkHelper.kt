@@ -12,6 +12,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.interceptor.AnilistInterceptor
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.MangaBakaAuthInterceptor
+import eu.kanade.tachiyomi.network.interceptor.MangaBakaAuthenticator
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
@@ -109,6 +111,8 @@ private fun setupSocks5Proxy() {
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
             .addInterceptor(AnilistInterceptor())
+            .addInterceptor(MangaBakaAuthInterceptor())
+            .authenticator(MangaBakaAuthenticator())
 
         class ConsoleLogger : HttpLoggingInterceptor.Logger {
             override fun log(message: String) {

@@ -48,13 +48,8 @@ class MangaBakaQueries {
         fallbackPublic: Boolean = false
     ): com.lagradost.nicehttp.NiceResponse {
         var res = retryLimited { client.get(url, headers = getAuthHeaders()) }
-        if (res.code == 401) {
-            if (MangaBaka.refreshToken() != null) {
-                res = retryLimited { client.get(url, headers = getAuthHeaders()) }
-            }
-            if (res.code == 401 && fallbackPublic) {
-                res = publicGet(url)
-            }
+        if (res.code == 401 && fallbackPublic) {
+            res = publicGet(url)
         }
         return res
     }
@@ -819,7 +814,7 @@ class MangaBakaQueries {
      */
     private suspend fun writeLibraryEntry(seriesId: Long, fields: Map<String, Any?>): Boolean {
         val body = ServiceWrites.jsonBody(fields)
-        var headers = getAuthHeaders() + ("Content-Type" to "application/json")
+        val headers = getAuthHeaders() + ("Content-Type" to "application/json")
         if (headers.size <= 1) return false
 
         val path = "${MangaBaka.apiHost}/my/library/$seriesId"
@@ -827,10 +822,6 @@ class MangaBakaQueries {
             // PATCH is the write MangaBaka promises leaves unsent fields alone; a missing entry
             // (404) is created with POST. Other errors are not retried as a create.
             var res = client.patch(path, headers = headers, json = body)
-            if (res.code == 401 && MangaBaka.refreshToken() != null) {
-                headers = getAuthHeaders() + ("Content-Type" to "application/json")
-                res = client.patch(path, headers = headers, json = body)
-            }
             if (res.code == 404) res = client.post(path, headers = headers, json = body)
             if (res.code !in 200..299) Logger.log("MangaBaka write failed: ${res.code}")
             res.code in 200..299
@@ -844,13 +835,9 @@ class MangaBakaQueries {
         if (MangaBaka.token == null) return false
         val seriesId = findMangaBakaId(media) ?: return false
         return tryWithSuspend(false) {
-            var headers = getAuthHeaders()
+            val headers = getAuthHeaders()
             val path = "${MangaBaka.apiHost}/my/library/$seriesId"
-            var res = client.delete(path, headers = headers)
-            if (res.code == 401 && MangaBaka.refreshToken() != null) {
-                headers = getAuthHeaders()
-                res = client.delete(path, headers = headers)
-            }
+            val res = client.delete(path, headers = headers)
             res.code in 200..299
         } ?: false
     }

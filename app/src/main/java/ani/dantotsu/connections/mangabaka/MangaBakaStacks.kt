@@ -269,9 +269,7 @@ class MangaBakaStacks {
             }
         }
         if (MangaBaka.token == null) return null
-        var res = once()
-        if (res.code == 401 && MangaBaka.refreshToken() != null) res = once()
-        return res
+        return once()
     }
 
     private fun mapStack(o: JsonObject): MangaBakaStack {

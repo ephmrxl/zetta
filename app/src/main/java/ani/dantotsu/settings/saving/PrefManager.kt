@@ -518,17 +518,35 @@ object PrefManager {
     private fun <T> serializeClass(key: String, value: T, location: Location) {
         val pref = getPrefLocation(location)
         try {
-            val bos = ByteArrayOutputStream()
-            ObjectOutputStream(bos).use { oos ->
-                oos.writeObject(value)
-            }
-
-            val serialized = Base64.encodeToString(bos.toByteArray(), Base64.DEFAULT)
+            val serialized = encodeSerializable(value) ?: return
             pref.edit().putString(key, serialized).apply()
         } catch (e: Exception) {
             snackString("Error serializing preference: ${e.message}")
             Logger.log(e)
         }
+    }
+
+    internal fun encodeSerializable(value: Any?): String? {
+        if (value == null) return null
+        return try {
+            val bos = ByteArrayOutputStream()
+            ObjectOutputStream(bos).use { oos ->
+                oos.writeObject(value)
+            }
+            Base64.encodeToString(bos.toByteArray(), Base64.DEFAULT)
+        } catch (e: Exception) {
+            Logger.log(e)
+            null
+        }
+    }
+
+    /**
+     * Atomically writes to protected SharedPreferences using synchronous commit(),
+     * preventing loss of rotated OAuth tokens if the process is killed right after refresh.
+     */
+    internal fun commitProtected(block: SharedPreferences.Editor.() -> Unit): Boolean {
+        val pref = protectedPreferences ?: return false
+        return pref.edit().apply(block).commit()
     }
 
     @Suppress("UNCHECKED_CAST")

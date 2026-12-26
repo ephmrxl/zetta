@@ -40,10 +40,10 @@ class Login : AppCompatActivity() {
                             "code_verifier" to codeVerifier,
                             "grant_type" to "authorization_code",
                             "redirect_uri" to MangaBaka.redirectUri
-                        )
+                        ),
+                        headers = mapOf("Accept" to "application/json")
                     ).parsed<MangaBakaToken>()
                     MangaBaka.saveResponse(res)
-                    MangaBaka.token = res.accessToken
                     snackString(getString(R.string.getting_user_data))
                     MangaBaka.query.getUserData()
                     launch(Dispatchers.Main) {
