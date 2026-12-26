@@ -433,44 +433,43 @@ internal fun ZettaRankedTrendingCard(
     var focused by remember { mutableStateOf(false) }
     val releasing = remember(media.id, media.status) { zettaIsReleasing(media) }
     val score = remember(media.id, media.userScore, media.meanScore) { zettaScoreText(media) }
-    val strokeWidthPx = with(LocalDensity.current) { 2.dp.toPx() }
+    val strokeWidthPx = with(LocalDensity.current) { 2.2.dp.toPx() }
     val coverWidth = 112.dp
     val coverHeight = 168.dp
-    val numeralOverlap = if (rank >= 10) 44.dp else 30.dp
+    val numeralOverlap = if (rank >= 10) 74.dp else 48.dp
     val shape = ZettaTokens.Shapes.Cover
 
     Column(
         modifier = modifier
             .width(coverWidth + numeralOverlap)
             .onFocusChanged { focused = it.isFocused }
-            .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(2.dp),
+            .padding(vertical = 2.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(coverHeight),
         ) {
-            // Outline rank numeral behind the cover card
+            // Outline rank numeral behind the cover card, clearly visible to the left
             Text(
                 text = rank.toString(),
                 style = TextStyle(
                     fontFamily = ZettaTypography.BuiltInPoppins,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (rank >= 10) 96.sp else 118.sp,
-                    lineHeight = 118.sp,
+                    fontSize = if (rank >= 10) 88.sp else 112.sp,
+                    lineHeight = if (rank >= 10) 88.sp else 112.sp,
                     drawStyle = Stroke(
                         width = strokeWidthPx,
                         join = StrokeJoin.Round,
                     ),
                 ),
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .offset(x = if (rank >= 10) (-2).dp else 0.dp, y = 10.dp)
+                    .offset(x = 0.dp, y = 10.dp)
                     .zIndex(0f),
             )
             // Poster cover placed in front of the numeral
@@ -542,7 +541,7 @@ internal fun ZettaSkeletonRow(
     ) {
         items(count) {
             Column(
-                modifier = Modifier.width(if (ranked) 146.dp else 112.dp),
+                modifier = Modifier.width(if (ranked) 160.dp else 112.dp),
             ) {
                 Box(
                     modifier = Modifier

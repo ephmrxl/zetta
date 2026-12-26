@@ -302,7 +302,7 @@ private fun ZettaMediaRowSection(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = ZettaTokens.Spacing.ScreenHorizontal),
-                    horizontalArrangement = Arrangement.spacedBy(if (isRankedRow) ZettaTokens.Spacing.Sm else ZettaTokens.Spacing.Md),
+                    horizontalArrangement = Arrangement.spacedBy(if (isRankedRow) ZettaTokens.Spacing.Xl else ZettaTokens.Spacing.Md),
                 ) {
                     itemsIndexed(
                         items = items,

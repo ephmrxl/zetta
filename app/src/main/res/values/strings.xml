@@ -1164,12 +1164,19 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="restrict_messages_desc">Allow only users I follow to message me</string>
 
     <string name="notifications_desc">Customise your news and updates</string>
-    <string name="about_desc">Learn more about Dantotsu</string>
-    <string name="faq_desc">General questions about Dantotsu</string>
-    <string name="check_app_updates_desc">Check Github for app updates</string>
+    <string name="about_desc">Learn more about Zetta</string>
+    <string name="faq_desc">General questions about Zetta</string>
+    <string name="check_app_updates_desc">Check GitHub for app updates</string>
     <string name="share_username_in_crash_reports_desc">Share username in crash reports</string>
-    <string name="devs_desc">Dantotsu\'s very own unpaid labours </string>
-    <string name="forks_desc">More like Dantotsu</string>
+    <string name="devs_desc">Upstream contributors &amp; maintainers</string>
+    <string name="forks_desc">Projects related to Zetta</string>
+    <string name="zetta_app_version">Zetta %1$s (%2$d)</string>
+    <string name="zetta_app_version_desc">Manga &amp; Novel reader • tap to open GitHub</string>
+    <string name="zetta_repo_title">Source Code</string>
+    <string name="zetta_repo_url">https://github.com/ephmrxl/zetta</string>
+    <string name="zetta_credits_title">Credits &amp; Licenses</string>
+    <string name="zetta_credits_desc">Upstream attributions and metadata sources</string>
+    <string name="zetta_credits_body">Zetta is a focused Manga &amp; Novel reader fork.\n\n• Base App: Dantotsu (itsmechinmoy / rebelonion), GPLv3\n• Metadata: MangaBaka API (https://mangabaka.org)\n• Repository: https://github.com/ephmrxl/zetta\n\nAniList and MyAnimeList attributions apply where referenced under open-source license terms.</string>
     <string name="disclaimer_desc">Something to keep in mind</string>
     <string name="enable_torrent_desc">This will run a torrent server in the background</string>
     <string name="player_settings_desc">All the player related settings</string>

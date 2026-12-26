@@ -6,6 +6,7 @@ import ani.dantotsu.BuildConfig
 import ani.dantotsu.R
 import ani.dantotsu.buildMarkwon
 import ani.dantotsu.client
+import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.others.CustomBottomDialog
 import ani.dantotsu.settings.rows.Section
 import ani.dantotsu.settings.rows.SettingsHost
@@ -27,10 +28,35 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
 
     override val activity get() = SettingsAboutActivity::class.java
 
+    private const val ZETTA_REPO_URL = "https://github.com/ephmrxl/zetta"
     private val notFdroid = { !BuildConfig.FLAVOR.contains("fdroid") }
 
     override fun sections() = listOf(
         Section(R.string.info, listOf(
+            actionRow(
+                "zetta_version",
+                R.string.app_name,
+                R.string.zetta_app_version_desc,
+                R.drawable.ic_round_info_24,
+                current = { ctx ->
+                    ctx.getString(R.string.zetta_app_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                },
+                onClick = { _, _ -> openLinkInBrowser(ZETTA_REPO_URL) }
+            ),
+            actionRow(
+                "zetta_repo",
+                R.string.zetta_repo_title,
+                R.string.zetta_repo_url,
+                R.drawable.ic_github,
+                onClick = { _, _ -> openLinkInBrowser(ZETTA_REPO_URL) }
+            ),
+            actionRow(
+                "zetta_credits",
+                R.string.zetta_credits_title,
+                R.string.zetta_credits_desc,
+                R.drawable.ic_round_auto_awesome_24,
+                onClick = { host, _ -> showCredits(host) }
+            ),
             actionRow("faq", R.string.faq, R.string.faq_desc, R.drawable.ic_round_help_24, opensScreen = true,
                 onClick = { host, _ -> host.activity.startActivity(Intent(host.activity, FAQActivity::class.java)) }),
             switchRow(PrefName.CheckUpdate, R.string.check_app_updates, R.string.check_app_updates_desc,
@@ -76,6 +102,19 @@ object AboutScreen : SettingsScreen("about", R.string.about, R.drawable.ic_round
                 com.google.android.material.color.MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
             setOnClickListener { Logger.shareLog(context) }
         }, android.view.ViewGroup.LayoutParams(size, size))
+    }
+
+    private fun showCredits(host: SettingsHost) = with(host.activity) {
+        val text = TextView(this)
+        text.setText(R.string.zetta_credits_body)
+        val title = getString(R.string.zetta_credits_title)
+        val close = getString(R.string.close)
+        CustomBottomDialog.newInstance().apply {
+            setTitleText(title)
+            addView(text)
+            setNegativeButton(close) { dismiss() }
+            show(supportFragmentManager, "dialog")
+        }
     }
 
     private fun showDisclaimer(host: SettingsHost) = with(host.activity) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -142,6 +143,10 @@ class MangaFragment : Fragment() {
     private var savedLoading by mutableStateOf(true)
     private var savedError by mutableStateOf<String?>(null)
     private var selectedSavedFilterId by mutableStateOf("all")
+    private var selectedSortId by mutableStateOf(
+        runCatching { PrefManager.getVal<String>(PrefName.LibrarySortOrder) }.getOrDefault(LibrarySortOption.LAST_READ.id)
+    )
+    private var showSortDialog by mutableStateOf(false)
     private var customCategories by mutableStateOf<Map<String, List<Int>>>(emptyMap())
     private var showNewCategoryDialog by mutableStateOf(false)
     private var manageCategoryName by mutableStateOf<String?>(null)
@@ -447,11 +452,13 @@ class MangaFragment : Fragment() {
             }
         }
 
-        val savedItems by remember(savedMap, selectedSavedFilterId, activeLibraryFormat, customCategories, idMapperTick) {
-            derivedStateOf { filterSavedItems(activeLibraryFormat) }
+        val activeSortOption = remember(selectedSortId) { LibrarySortOption.fromId(selectedSortId) }
+
+        val savedItems by remember(savedMap, selectedSavedFilterId, activeLibraryFormat, customCategories, idMapperTick, activeSortOption) {
+            derivedStateOf { sortLibraryItems(filterSavedItems(activeLibraryFormat), activeSortOption) }
         }
 
-        val cloudItems by remember(selectedCloudFilterId, activeLibraryFormat, popularItems.size, idMapperTick) {
+        val cloudItems by remember(selectedCloudFilterId, activeLibraryFormat, popularItems.size, idMapperTick, activeSortOption) {
             derivedStateOf {
                 val base = when (selectedCloudFilterId) {
                     "releasing" -> popularItems.filter { zettaIsReleasing(it) }
@@ -461,7 +468,12 @@ class MangaFragment : Fragment() {
                     }
                     else -> popularItems.toList()
                 }
-                base.filter { it.matchesZettaSearchFilter(activeLibraryFormat) }
+                val filtered = base.filter { it.matchesZettaSearchFilter(activeLibraryFormat) }
+                if (activeSortOption == LibrarySortOption.LAST_READ && selectedCloudFilterId == "popular") {
+                    filtered
+                } else {
+                    sortLibraryItems(filtered, activeSortOption)
+                }
             }
         }
 
@@ -506,6 +518,38 @@ class MangaFragment : Fragment() {
             ) {
                 SavedCloudPill(label = "Saved", selected = isSavedMode) { isSavedMode = true }
                 SavedCloudPill(label = "Cloud", selected = !isSavedMode) { isSavedMode = false }
+                Spacer(modifier = Modifier.weight(1f))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = ZettaTokens.Shapes.Pill,
+                    modifier = Modifier
+                        .clip(ZettaTokens.Shapes.Pill)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            ZettaTokens.Shapes.Pill,
+                        )
+                        .clickable { showSortDialog = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_round_sort_24),
+                            contentDescription = "Sort",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = activeSortOption.shortLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
 
@@ -662,7 +706,7 @@ class MangaFragment : Fragment() {
                                 LazyRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentPadding = PaddingValues(horizontal = 0.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Sm),
+                                    horizontalArrangement = Arrangement.spacedBy(ZettaTokens.Spacing.Xl),
                                 ) {
                                     itemsIndexed(
                                         items = trendingItems,
@@ -720,6 +764,61 @@ class MangaFragment : Fragment() {
                 },
                 listItemContent = { media ->
                     activity?.let { MediaLargeCard(media, it) }
+                },
+            )
+        }
+
+        if (showSortDialog) {
+            AlertDialog(
+                onDismissRequest = { showSortDialog = false },
+                title = { Text("Sort by") },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        LibrarySortOption.entries.forEach { option ->
+                            val selected = option.id == activeSortOption.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(ZettaTokens.Shapes.Chip)
+                                    .clickable {
+                                        selectedSortId = option.id
+                                        PrefManager.setVal(PrefName.LibrarySortOrder, option.id)
+                                        showSortDialog = false
+                                    }
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSortDialog = false }) {
+                        Text("Close")
+                    }
                 },
             )
         }
@@ -965,5 +1064,54 @@ class MangaFragment : Fragment() {
                 }
             }
         }
+    }
+}
+
+internal enum class LibrarySortOption(val id: String, val label: String, val shortLabel: String) {
+    LAST_READ("last_read", "Last Read / Recently Updated", "Recent"),
+    TITLE_ASC("title_asc", "Alphabetical (A–Z)", "A–Z"),
+    TITLE_DESC("title_desc", "Alphabetical (Z–A)", "Z–A"),
+    SCORE_DESC("score_desc", "Score / Rating (High–Low)", "Score"),
+    PROGRESS_DESC("progress_desc", "Progress / Chapters Read", "Progress"),
+    DATE_ADDED("date_added", "Date Added", "Added");
+
+    companion object {
+        fun fromId(id: String?): LibrarySortOption =
+            entries.firstOrNull { it.id == id } ?: LAST_READ
+    }
+}
+
+private fun Media.dateAddedKey(): Long {
+    val started = userStartedAt
+    val y = started.year ?: 0
+    val m = started.month ?: 0
+    val d = started.day ?: 0
+    if (y > 0) return y * 10000L + m * 100L + d
+    return userUpdatedAt ?: 0L
+}
+
+private fun sortLibraryItems(items: List<Media>, option: LibrarySortOption): List<Media> {
+    if (items.size <= 1) return items
+    return when (option) {
+        LibrarySortOption.LAST_READ -> {
+            if (items.any { (it.userUpdatedAt ?: 0L) > 0L }) {
+                items.sortedWith(
+                    compareByDescending<Media> { it.userUpdatedAt ?: 0L }
+                        .thenByDescending { it.dateAddedKey() }
+                )
+            } else {
+                items
+            }
+        }
+        LibrarySortOption.TITLE_ASC -> items.sortedBy { it.displayTitle().lowercase() }
+        LibrarySortOption.TITLE_DESC -> items.sortedByDescending { it.displayTitle().lowercase() }
+        LibrarySortOption.SCORE_DESC -> items.sortedByDescending {
+            if (it.userScore > 0) it.userScore else it.meanScore ?: 0
+        }
+        LibrarySortOption.PROGRESS_DESC -> items.sortedByDescending { it.userProgress ?: 0 }
+        LibrarySortOption.DATE_ADDED -> items.sortedWith(
+            compareByDescending<Media> { it.dateAddedKey() }
+                .thenByDescending { it.id }
+        )
     }
 }
