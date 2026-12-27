@@ -11,7 +11,7 @@ if (gradle.startParameter.taskNames.any { it.contains("google", true) }) {
     apply(plugin = "com.google.firebase.crashlytics")
 }
 
-val baseVersion = "1.0.2"
+val baseVersion = "1.0.3"
 
 android {
     namespace = "ani.dantotsu"
