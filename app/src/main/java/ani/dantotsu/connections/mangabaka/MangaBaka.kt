@@ -39,6 +39,8 @@ object MangaBaka {
     /** Threshold above which `expiresIn` is already an epoch millisecond timestamp. */
     private const val EPOCH_MS_THRESHOLD = 1_000_000_000_000L
 
+    private const val LOG_TAG = "MangaBakaAuth"
+
     @Volatile
     var username: String? = null
     @Volatile
@@ -52,9 +54,9 @@ object MangaBaka {
 
     sealed class RefreshResult {
         data class Success(val token: MangaBakaToken) : RefreshResult()
-        /** The refresh endpoint definitively rejected/revoked the refresh token (400/401). */
+        /** The refresh endpoint definitively returned invalid_grant / revoked token. */
         data object Revoked : RefreshResult()
-        /** Transient failure (offline, timeout, 429, 5xx, parse error, or missing refresh token). */
+        /** Transient failure (offline, timeout, 429, 5xx, parse error, non-revocation 4xx, or missing refresh token). */
         data object TransientError : RefreshResult()
     }
 
@@ -106,6 +108,7 @@ object MangaBaka {
     private fun refreshClient(): OkHttpClient = runCatching {
         okHttpClient.newBuilder()
             .authenticator(Authenticator.NONE)
+            .cache(null)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
@@ -113,6 +116,7 @@ object MangaBaka {
     }.getOrElse {
         OkHttpClient.Builder()
             .authenticator(Authenticator.NONE)
+            .cache(null)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
@@ -161,21 +165,24 @@ object MangaBaka {
 
     /**
      * Refreshes the access token. Refresh tokens rotate and a reused one revokes the whole grant,
-     * so only one refresh runs at a time; a caller that waited gets the token the first one saved.
+     * so only one refresh runs at a time via double-checked locking on [refreshLock].
      *
-     * Never clears credentials on transient failures (network errors, timeouts, 429, 5xx).
-     * Only clears credentials when the refresh endpoint definitively returns 400 or 401.
+     * Never clears credentials on normal API 401s, network errors, timeouts, 429, 5xx, or non-revocation 4xx.
+     * Only clears credentials when the refresh endpoint itself explicitly returns `invalid_grant`,
+     * `invalid_token`, or `unauthorized_client`.
      */
     fun refreshTokenBlocking(
         staleAccessToken: String? = null,
         force: Boolean = false
     ): RefreshResult {
+        val accessTokenUsed = staleAccessToken ?: token
         return refreshLock.withLock {
             val savedToken = loadSavedToken() ?: return@withLock RefreshResult.Revoked
+            val hasRefresh = !savedToken.refreshToken.isNullOrBlank()
 
-            // If another thread already rotated the token since the caller saw a 401 or expiry, reuse it.
-            if (staleAccessToken != null &&
-                savedToken.accessToken != staleAccessToken &&
+            // Double-checked locking: if another thread/coroutine already rotated the token, reuse it.
+            if (accessTokenUsed != null &&
+                savedToken.accessToken != accessTokenUsed &&
                 !isTokenNearExpiry(savedToken.expiresIn)
             ) {
                 token = savedToken.accessToken
@@ -189,7 +196,11 @@ object MangaBaka {
 
             val refreshTok = savedToken.refreshToken?.takeIf { it.isNotBlank() }
             if (refreshTok == null) {
-                Logger.log("MangaBaka refresh skipped: no refresh_token stored")
+                android.util.Log.w(
+                    LOG_TAG,
+                    "refresh skipped: hasRefreshToken=false expiresAt=${savedToken.expiresIn}"
+                )
+                Logger.log("MangaBaka refresh skipped: hasRefreshToken=false expiresAt=${savedToken.expiresIn}")
                 return@withLock RefreshResult.TransientError
             }
 
@@ -203,6 +214,7 @@ object MangaBaka {
                 val request = Request.Builder()
                     .url("$oauthHost/token")
                     .header("Accept", "application/json")
+                    .header("Cache-Control", "no-store")
                     .post(formBody)
                     .build()
 
@@ -216,7 +228,11 @@ object MangaBaka {
                                 Mapper.json.decodeFromString<MangaBakaToken>(bodyText)
                             }.getOrNull()
                             if (parsed == null || parsed.accessToken.isBlank()) {
-                                Logger.log("MangaBaka token refresh parse failed (HTTP $code)")
+                                android.util.Log.w(
+                                    LOG_TAG,
+                                    "refresh parse failed: http=$code hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                                )
+                                Logger.log("MangaBaka token refresh parse failed (http=$code)")
                                 return@withLock RefreshResult.TransientError
                             }
                             // Preserve old refresh token and scope if server omitted them.
@@ -224,29 +240,61 @@ object MangaBaka {
                                 refreshToken = parsed.refreshToken?.takeIf { it.isNotBlank() } ?: refreshTok,
                                 scope = parsed.scope?.takeIf { it.isNotBlank() } ?: savedToken.scope
                             )
+                            // Persist synchronously BEFORE releasing refreshLock so concurrent callers never reuse an old token.
                             saveResponse(merged)
                             RefreshResult.Success(merged)
                         }
                         code == 400 || code == 401 -> {
-                            // Refresh token was definitively rejected or revoked; require re-login.
-                            Logger.log("MangaBaka refresh token rejected (HTTP $code); clearing session")
-                            removeSavedToken()
-                            RefreshResult.Revoked
+                            val errorCode = parseOAuthErrorCode(bodyText)
+                            val isDefinitiveRevocation = errorCode == "invalid_grant" ||
+                                errorCode == "invalid_token" ||
+                                errorCode == "unauthorized_client"
+                            if (isDefinitiveRevocation) {
+                                android.util.Log.w(
+                                    LOG_TAG,
+                                    "refresh revoked: http=$code error=$errorCode hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}; clearing session"
+                                )
+                                Logger.log("MangaBaka refresh revoked (http=$code error=$errorCode); clearing session")
+                                removeSavedToken()
+                                RefreshResult.Revoked
+                            } else {
+                                android.util.Log.w(
+                                    LOG_TAG,
+                                    "refresh non-revocation error: http=$code error=${errorCode ?: "unknown"} hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}; keeping session"
+                                )
+                                Logger.log("MangaBaka refresh non-revocation error (http=$code error=${errorCode ?: "unknown"}); keeping session")
+                                RefreshResult.TransientError
+                            }
                         }
                         else -> {
-                            // Transient HTTP error (e.g., 429, 5xx); keep credentials intact.
-                            Logger.log("MangaBaka token refresh transient failure (HTTP $code)")
+                            android.util.Log.w(
+                                LOG_TAG,
+                                "refresh transient failure: http=$code hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                            )
+                            Logger.log("MangaBaka token refresh transient failure (http=$code)")
                             RefreshResult.TransientError
                         }
                     }
                 }
             } catch (e: Exception) {
-                // Network error / timeout; keep credentials intact.
+                android.util.Log.w(
+                    LOG_TAG,
+                    "refresh exception: type=${e.javaClass.simpleName} hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                )
                 Logger.log("MangaBaka token refresh error: ${e.javaClass.simpleName}")
                 RefreshResult.TransientError
             }
         }
     }
+
+    private fun parseOAuthErrorCode(bodyText: String): String? = runCatching {
+        val obj = Mapper.json.parseToJsonElement(bodyText) as? kotlinx.serialization.json.JsonObject
+        (obj?.get("error") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?.trim()
+            ?.lowercase()
+    }.getOrNull()
 
     suspend fun refreshToken(
         staleAccessToken: String? = token,
