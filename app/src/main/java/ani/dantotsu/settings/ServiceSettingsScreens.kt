@@ -52,6 +52,7 @@ internal data class ServiceSettingsConfig(
     val login: (Activity) -> Unit,
     val logout: () -> Unit,
     val refreshRemote: suspend () -> Boolean,
+    val extraRows: List<Row> = emptyList(),
 )
 
 abstract class BaseServiceScreen internal constructor(
@@ -157,7 +158,7 @@ abstract class BaseServiceScreen internal constructor(
                     snackString(R.string.success)
                     host.refresh()
                 },
-            ),
+            ) + config.extraRows,
         ),
     )
 }
@@ -206,8 +207,25 @@ object MangaBakaScreen : BaseServiceScreen(
         episodesRead = { null },
         chaptersRead = { MangaBaka.chaptersRead },
         login = { activity -> MangaBaka.loginIntent(activity) },
-        logout = { MangaBaka.removeSavedToken() },
+        logout = { MangaBaka.removeSavedToken(reason = "user_logout") },
         refreshRemote = { MangaBaka.query.getUserData() },
+        extraRows = listOf(
+            actionRow(
+                id = "mangabaka_settings_auth_diagnostics",
+                title = R.string.mangabaka_auth_diagnostics,
+                summary = R.string.mangabaka_auth_diagnostics_desc,
+                icon = R.drawable.ic_round_info_24,
+                current = { MangaBaka.authDiagnosticSummary() },
+            ) { host, _ ->
+                val report = MangaBaka.authDiagnosticReport()
+                android.util.Log.i("MangaBakaAuth", report)
+                val cm = host.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("MangaBaka Auth Diagnostics", report))
+                snackString(R.string.mangabaka_auth_diagnostics_copied)
+                host.refresh()
+            },
+        ),
     )
 )
 

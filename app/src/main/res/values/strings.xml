@@ -1625,6 +1625,9 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="mangabaka_settings">MangaBaka Settings</string>
     <string name="mangabaka_login">Log in to MangaBaka</string>
     <string name="mangabaka_logout">Log out of MangaBaka</string>
+    <string name="mangabaka_auth_diagnostics">Auth diagnostics</string>
+    <string name="mangabaka_auth_diagnostics_desc">Tap to copy redacted session status and log recent auth events</string>
+    <string name="mangabaka_auth_diagnostics_copied">Auth diagnostics copied (no tokens included)</string>
     <string name="mangabaka_desc">Sync reading list and progress with MangaBaka</string>
     <string name="logging_in_mangabaka">Logging in to MangaBaka…</string>
     <string name="mal_settings">MyAnimeList Settings</string>

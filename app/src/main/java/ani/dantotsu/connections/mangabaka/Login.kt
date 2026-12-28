@@ -43,10 +43,10 @@ class Login : AppCompatActivity() {
                         ),
                         headers = mapOf("Accept" to "application/json")
                     ).parsed<MangaBakaToken>()
-                    MangaBaka.saveResponse(res)
-                    android.util.Log.w(
-                        "MangaBakaAuth",
-                        "login saved: hasRefreshToken=${!res.refreshToken.isNullOrBlank()} expiresAt=${res.expiresIn}"
+                    MangaBaka.saveResponse(
+                        res = res,
+                        preserveExistingRefreshToken = false,
+                        caller = "login"
                     )
                     snackString(getString(R.string.getting_user_data))
                     MangaBaka.query.getUserData()

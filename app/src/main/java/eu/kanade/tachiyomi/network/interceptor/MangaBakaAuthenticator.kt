@@ -18,7 +18,13 @@ class MangaBakaAuthenticator : Authenticator {
         if (responseCount(response) >= 2) return null
 
         val failedBearer = request.bearerToken()
-        return when (val result = MangaBaka.refreshTokenBlocking(staleAccessToken = failedBearer, force = true)) {
+        return when (
+            val result = MangaBaka.refreshTokenBlocking(
+                staleAccessToken = failedBearer,
+                force = true,
+                caller = "authenticator_401"
+            )
+        ) {
             is MangaBaka.RefreshResult.Success -> request.newBuilder()
                 .header("Authorization", "Bearer ${result.token.accessToken}")
                 .build()

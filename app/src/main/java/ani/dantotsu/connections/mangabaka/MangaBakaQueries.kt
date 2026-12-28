@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 class MangaBakaQueries {
 
     internal fun getAuthHeaders(): Map<String, String> {
-        val tok = MangaBaka.token ?: return emptyMap()
+        val tok = MangaBaka.currentAccessToken() ?: return emptyMap()
         return mapOf(
             "Authorization" to "Bearer $tok",
             "Accept" to "application/json"

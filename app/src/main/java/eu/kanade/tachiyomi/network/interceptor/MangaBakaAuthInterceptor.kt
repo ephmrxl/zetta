@@ -38,14 +38,20 @@ class MangaBakaAuthInterceptor : Interceptor {
 
         val currentBearer = original.bearerToken()
         val requestToSend = if (MangaBaka.isTokenNearExpiry()) {
-            when (val result = MangaBaka.refreshTokenBlocking(staleAccessToken = currentBearer, force = false)) {
+            when (
+                val result = MangaBaka.refreshTokenBlocking(
+                    staleAccessToken = currentBearer,
+                    force = false,
+                    caller = "interceptor"
+                )
+            ) {
                 is MangaBaka.RefreshResult.Success -> original.newBuilder()
                     .header("Authorization", "Bearer ${result.token.accessToken}")
                     .build()
                 MangaBaka.RefreshResult.Revoked, MangaBaka.RefreshResult.TransientError -> original
             }
         } else {
-            val latest = MangaBaka.token?.takeIf { it.isNotBlank() }
+            val latest = MangaBaka.currentAccessToken()?.takeIf { it.isNotBlank() }
             if (latest != null && latest != currentBearer) {
                 original.newBuilder()
                     .header("Authorization", "Bearer $latest")

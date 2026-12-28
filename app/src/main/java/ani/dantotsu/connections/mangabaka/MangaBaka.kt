@@ -33,14 +33,6 @@ object MangaBaka {
     const val apiHost = "https://api.mangabaka.org/v1"
     const val oauthHost = "https://mangabaka.org/auth/oauth2"
 
-    /** Refresh proactively when the access token has less than 5 minutes remaining. */
-    private const val EXPIRY_LEEWAY_MS = 5L * 60L * 1000L
-
-    /** Threshold above which `expiresIn` is already an epoch millisecond timestamp. */
-    private const val EPOCH_MS_THRESHOLD = 1_000_000_000_000L
-
-    private const val LOG_TAG = "MangaBakaAuth"
-
     @Volatile
     var username: String? = null
     @Volatile
@@ -54,7 +46,7 @@ object MangaBaka {
 
     sealed class RefreshResult {
         data class Success(val token: MangaBakaToken) : RefreshResult()
-        /** The refresh endpoint definitively returned invalid_grant / revoked token. */
+        /** The refresh endpoint definitively returned invalid_grant / invalid_token. */
         data object Revoked : RefreshResult()
         /** Transient failure (offline, timeout, 429, 5xx, parse error, non-revocation 4xx, or missing refresh token). */
         data object TransientError : RefreshResult()
@@ -104,6 +96,10 @@ object MangaBaka {
     }
 
     private val refreshLock = ReentrantLock()
+    private val sessionReadLock = Any()
+
+    @Volatile
+    private var lastRefreshedAtMs: Long = 0L
 
     private fun refreshClient(): OkHttpClient = runCatching {
         okHttpClient.newBuilder()
@@ -123,9 +119,20 @@ object MangaBaka {
             .build()
     }
 
+    /**
+     * Single source of truth for the active access token.
+     * Hydrates from SharedPreferences if in-memory state was cleared by process death.
+     */
+    fun currentAccessToken(): String? {
+        token?.takeIf { it.isNotBlank() }?.let { return it }
+        val saved = loadSavedToken() ?: return null
+        token = saved.accessToken
+        return saved.accessToken
+    }
+
     fun isTokenNearExpiry(expiresAtMs: Long = currentExpiresAt()): Boolean {
-        if (expiresAtMs <= 0L) return true
-        return System.currentTimeMillis() + EXPIRY_LEEWAY_MS >= expiresAtMs
+        val leewayMs = MangaBakaAuthPolicy.computeExpiryLeewayMs(MangaBakaAuthDiagnostics.lastLifetimeMs())
+        return MangaBakaAuthPolicy.isNearExpiry(expiresAtMs = expiresAtMs, leewayMs = leewayMs)
     }
 
     fun currentExpiresAt(): Long {
@@ -136,17 +143,51 @@ object MangaBaka {
 
     /**
      * Reads saved credentials from explicit primitive SharedPreferences keys,
-     * migrating transparently from the legacy serialized [PrefName.MangaBakaToken] if needed.
+     * recovering transparently from legacy serialized [PrefName.MangaBakaToken]
+     * if either the entire record or its `refreshToken` / `scope` is missing.
      */
-    fun loadSavedToken(): MangaBakaToken? {
+    fun loadSavedToken(): MangaBakaToken? = synchronized(sessionReadLock) {
         val access = PrefManager.getVal(PrefName.MangaBakaAccessToken, null as String?)
         if (!access.isNullOrBlank()) {
-            val refresh = PrefManager.getVal(PrefName.MangaBakaRefreshToken, null as String?)
+            var refresh = PrefManager.getVal(PrefName.MangaBakaRefreshToken, null as String?)
                 ?.takeIf { it.isNotBlank() }
-            val expiresAt = PrefManager.getVal(PrefName.MangaBakaExpiresAt, 0L)
-            val scope = PrefManager.getVal(PrefName.MangaBakaScope, null as String?)
+            var expiresAt = PrefManager.getVal(PrefName.MangaBakaExpiresAt, 0L)
+            var scope = PrefManager.getVal(PrefName.MangaBakaScope, null as String?)
                 ?.takeIf { it.isNotBlank() }
-            return MangaBakaToken(
+
+            if (refresh == null || expiresAt <= 0L || scope == null) {
+                val legacy = runCatching {
+                    PrefManager.getNullableVal<MangaBakaToken>(PrefName.MangaBakaToken, null)
+                }.getOrNull()
+                if (legacy != null && legacy.accessToken == access) {
+                    var recovered = false
+                    if (refresh == null && !legacy.refreshToken.isNullOrBlank()) {
+                        refresh = legacy.refreshToken
+                        recovered = true
+                    }
+                    if (expiresAt <= 0L && legacy.expiresIn > 0L) {
+                        expiresAt = MangaBakaAuthPolicy.normalizeExpiresAtMs(legacy.expiresIn)
+                        recovered = true
+                    }
+                    if (scope == null && !legacy.scope.isNullOrBlank()) {
+                        scope = legacy.scope
+                        recovered = true
+                    }
+                    if (recovered) {
+                        val merged = MangaBakaToken(
+                            accessToken = access,
+                            tokenType = "Bearer",
+                            expiresIn = expiresAt,
+                            refreshToken = refresh,
+                            scope = scope
+                        )
+                        saveResponse(merged, preserveExistingRefreshToken = true, caller = "legacy_recover")
+                        return@synchronized merged
+                    }
+                }
+            }
+
+            return@synchronized MangaBakaToken(
                 accessToken = access,
                 tokenType = "Bearer",
                 expiresIn = expiresAt,
@@ -156,36 +197,66 @@ object MangaBaka {
         }
 
         // One-time migration from legacy Java-serialized token blob.
-        val legacy = PrefManager.getNullableVal<MangaBakaToken>(PrefName.MangaBakaToken, null)
-            ?: return null
-        if (legacy.accessToken.isBlank()) return null
-        saveResponse(legacy)
-        return legacy
+        val legacy = runCatching {
+            PrefManager.getNullableVal<MangaBakaToken>(PrefName.MangaBakaToken, null)
+        }.getOrNull() ?: return@synchronized null
+        if (legacy.accessToken.isBlank()) return@synchronized null
+        val normalized = legacy.copy(expiresIn = MangaBakaAuthPolicy.normalizeExpiresAtMs(legacy.expiresIn))
+        saveResponse(normalized, preserveExistingRefreshToken = true, caller = "legacy_migrate")
+        return@synchronized normalized
     }
 
     /**
-     * Refreshes the access token. Refresh tokens rotate and a reused one revokes the whole grant,
-     * so only one refresh runs at a time via double-checked locking on [refreshLock].
+     * Single-flight token refresh serialized across OkHttp Interceptor, OkHttp Authenticator,
+     * and all coroutines via [refreshLock] with double-checked locking.
      *
-     * Never clears credentials on normal API 401s, network errors, timeouts, 429, 5xx, or non-revocation 4xx.
-     * Only clears credentials when the refresh endpoint itself explicitly returns `invalid_grant`,
-     * `invalid_token`, or `unauthorized_client`.
+     * Never clears credentials on normal API 401s, network errors, timeouts, 403, 429, 5xx,
+     * parse errors, `unauthorized_client`, or other non-revocation 4xx errors.
+     * Only clears credentials when the refresh endpoint itself explicitly returns `invalid_grant`
+     * or `invalid_token` on HTTP 400/401 for the currently persisted refresh token.
      */
     fun refreshTokenBlocking(
         staleAccessToken: String? = null,
-        force: Boolean = false
+        force: Boolean = false,
+        caller: String = "unknown"
     ): RefreshResult {
         val accessTokenUsed = staleAccessToken ?: token
         return refreshLock.withLock {
-            val savedToken = loadSavedToken() ?: return@withLock RefreshResult.Revoked
+            val nowMs = System.currentTimeMillis()
+            val savedToken = loadSavedToken()
+            if (savedToken == null) {
+                MangaBakaAuthDiagnostics.record(
+                    event = "REFRESH_SKIPPED",
+                    caller = caller,
+                    hasAccessToken = false,
+                    hasRefreshToken = false,
+                    note = "no_saved_token",
+                    warn = true
+                )
+                return@withLock RefreshResult.Revoked
+            }
             val hasRefresh = !savedToken.refreshToken.isNullOrBlank()
+            val lastOkMs = maxOf(lastRefreshedAtMs, MangaBakaAuthDiagnostics.lastRefreshOkAtMs())
 
-            // Double-checked locking: if another thread/coroutine already rotated the token, reuse it.
-            if (accessTokenUsed != null &&
-                savedToken.accessToken != accessTokenUsed &&
-                !isTokenNearExpiry(savedToken.expiresIn)
+            // Double-checked locking: reuse rotated token if another caller already refreshed it.
+            if (MangaBakaAuthPolicy.shouldReuseExistingToken(
+                    accessTokenUsed = accessTokenUsed,
+                    savedAccessToken = savedToken.accessToken,
+                    savedExpiresAtMs = savedToken.expiresIn,
+                    lastRefreshedAtMs = lastOkMs,
+                    nowMs = nowMs
+                )
             ) {
                 token = savedToken.accessToken
+                MangaBakaAuthDiagnostics.record(
+                    event = "REFRESH_REUSED",
+                    caller = caller,
+                    hasAccessToken = true,
+                    hasRefreshToken = hasRefresh,
+                    expiresAtMs = savedToken.expiresIn,
+                    hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(savedToken.scope),
+                    note = "rotated_by_peer"
+                )
                 return@withLock RefreshResult.Success(savedToken)
             }
 
@@ -196,11 +267,16 @@ object MangaBaka {
 
             val refreshTok = savedToken.refreshToken?.takeIf { it.isNotBlank() }
             if (refreshTok == null) {
-                android.util.Log.w(
-                    LOG_TAG,
-                    "refresh skipped: hasRefreshToken=false expiresAt=${savedToken.expiresIn}"
+                MangaBakaAuthDiagnostics.record(
+                    event = "REFRESH_SKIPPED",
+                    caller = caller,
+                    hasAccessToken = true,
+                    hasRefreshToken = false,
+                    expiresAtMs = savedToken.expiresIn,
+                    hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(savedToken.scope),
+                    note = "missing_refresh_token",
+                    warn = true
                 )
-                Logger.log("MangaBaka refresh skipped: hasRefreshToken=false expiresAt=${savedToken.expiresIn}")
                 return@withLock RefreshResult.TransientError
             }
 
@@ -213,6 +289,7 @@ object MangaBaka {
 
                 val request = Request.Builder()
                     .url("$oauthHost/token")
+                    .removeHeader("Authorization")
                     .header("Accept", "application/json")
                     .header("Cache-Control", "no-store")
                     .post(formBody)
@@ -228,79 +305,129 @@ object MangaBaka {
                                 Mapper.json.decodeFromString<MangaBakaToken>(bodyText)
                             }.getOrNull()
                             if (parsed == null || parsed.accessToken.isBlank()) {
-                                android.util.Log.w(
-                                    LOG_TAG,
-                                    "refresh parse failed: http=$code hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                                MangaBakaAuthDiagnostics.record(
+                                    event = "REFRESH_TRANSIENT",
+                                    caller = caller,
+                                    httpStatus = code,
+                                    errorCode = "parse_error",
+                                    hasAccessToken = true,
+                                    hasRefreshToken = hasRefresh,
+                                    expiresAtMs = savedToken.expiresIn,
+                                    warn = true
                                 )
-                                Logger.log("MangaBaka token refresh parse failed (http=$code)")
                                 return@withLock RefreshResult.TransientError
                             }
-                            // Preserve old refresh token and scope if server omitted them.
-                            val merged = parsed.copy(
-                                refreshToken = parsed.refreshToken?.takeIf { it.isNotBlank() } ?: refreshTok,
-                                scope = parsed.scope?.takeIf { it.isNotBlank() } ?: savedToken.scope
+                            val responseTimeMs = System.currentTimeMillis()
+                            val rawLifetimeMs = if (parsed.expiresIn in 1L..MangaBakaAuthPolicy.EPOCH_SECONDS_THRESHOLD) {
+                                parsed.expiresIn * 1_000L
+                            } else {
+                                null
+                            }
+                            val rotated = !parsed.refreshToken.isNullOrBlank() && parsed.refreshToken != refreshTok
+                            val merged = MangaBakaAuthPolicy.mergeTokenForRefresh(
+                                previous = savedToken,
+                                fresh = parsed,
+                                nowMs = responseTimeMs
                             )
                             // Persist synchronously BEFORE releasing refreshLock so concurrent callers never reuse an old token.
-                            saveResponse(merged)
+                            val persistedOk = saveResponse(
+                                res = merged,
+                                preserveExistingRefreshToken = true,
+                                caller = caller
+                            )
+                            lastRefreshedAtMs = responseTimeMs
+                            MangaBakaAuthDiagnostics.record(
+                                event = "REFRESH_SUCCESS",
+                                caller = caller,
+                                httpStatus = code,
+                                hasAccessToken = true,
+                                hasRefreshToken = !merged.refreshToken.isNullOrBlank(),
+                                refreshRotated = rotated,
+                                expiresAtMs = merged.expiresIn,
+                                lifetimeMs = rawLifetimeMs,
+                                hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(merged.scope),
+                                persistedOk = persistedOk,
+                                warn = !persistedOk
+                            )
                             RefreshResult.Success(merged)
                         }
                         code == 400 || code == 401 -> {
-                            val errorCode = parseOAuthErrorCode(bodyText)
-                            val isDefinitiveRevocation = errorCode == "invalid_grant" ||
-                                errorCode == "invalid_token" ||
-                                errorCode == "unauthorized_client"
-                            if (isDefinitiveRevocation) {
-                                android.util.Log.w(
-                                    LOG_TAG,
-                                    "refresh revoked: http=$code error=$errorCode hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}; clearing session"
+                            val classified = MangaBakaAuthPolicy.classifyOAuthError(code, bodyText)
+                            if (classified.isTerminalRevocation) {
+                                val clearReason = "refresh_revoked_http_${code}_${classified.errorCode ?: "unknown"}"
+                                MangaBakaAuthDiagnostics.record(
+                                    event = "REFRESH_REVOKED",
+                                    caller = caller,
+                                    httpStatus = code,
+                                    errorCode = classified.errorCode,
+                                    errorDetail = classified.sanitizedDescription,
+                                    hasAccessToken = true,
+                                    hasRefreshToken = hasRefresh,
+                                    expiresAtMs = savedToken.expiresIn,
+                                    hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(savedToken.scope),
+                                    clearReason = clearReason,
+                                    warn = true
                                 )
-                                Logger.log("MangaBaka refresh revoked (http=$code error=$errorCode); clearing session")
-                                removeSavedToken()
+                                removeSavedToken(reason = clearReason)
                                 RefreshResult.Revoked
                             } else {
-                                android.util.Log.w(
-                                    LOG_TAG,
-                                    "refresh non-revocation error: http=$code error=${errorCode ?: "unknown"} hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}; keeping session"
+                                MangaBakaAuthDiagnostics.record(
+                                    event = "REFRESH_TRANSIENT",
+                                    caller = caller,
+                                    httpStatus = code,
+                                    errorCode = classified.errorCode ?: "non_revocation_4xx",
+                                    errorDetail = classified.sanitizedDescription,
+                                    hasAccessToken = true,
+                                    hasRefreshToken = hasRefresh,
+                                    expiresAtMs = savedToken.expiresIn,
+                                    hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(savedToken.scope),
+                                    note = "session_kept",
+                                    warn = true
                                 )
-                                Logger.log("MangaBaka refresh non-revocation error (http=$code error=${errorCode ?: "unknown"}); keeping session")
                                 RefreshResult.TransientError
                             }
                         }
                         else -> {
-                            android.util.Log.w(
-                                LOG_TAG,
-                                "refresh transient failure: http=$code hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                            val classified = MangaBakaAuthPolicy.classifyOAuthError(code, bodyText)
+                            MangaBakaAuthDiagnostics.record(
+                                event = "REFRESH_TRANSIENT",
+                                caller = caller,
+                                httpStatus = code,
+                                errorCode = classified.errorCode ?: "http_$code",
+                                errorDetail = classified.sanitizedDescription,
+                                hasAccessToken = true,
+                                hasRefreshToken = hasRefresh,
+                                expiresAtMs = savedToken.expiresIn,
+                                note = "session_kept",
+                                warn = true
                             )
-                            Logger.log("MangaBaka token refresh transient failure (http=$code)")
                             RefreshResult.TransientError
                         }
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.w(
-                    LOG_TAG,
-                    "refresh exception: type=${e.javaClass.simpleName} hasRefreshToken=$hasRefresh expiresAt=${savedToken.expiresIn}"
+                MangaBakaAuthDiagnostics.record(
+                    event = "REFRESH_TRANSIENT",
+                    caller = caller,
+                    errorCode = e.javaClass.simpleName,
+                    errorDetail = e.message,
+                    hasAccessToken = true,
+                    hasRefreshToken = hasRefresh,
+                    expiresAtMs = savedToken.expiresIn,
+                    note = "exception_session_kept",
+                    warn = true
                 )
-                Logger.log("MangaBaka token refresh error: ${e.javaClass.simpleName}")
                 RefreshResult.TransientError
             }
         }
     }
 
-    private fun parseOAuthErrorCode(bodyText: String): String? = runCatching {
-        val obj = Mapper.json.parseToJsonElement(bodyText) as? kotlinx.serialization.json.JsonObject
-        (obj?.get("error") as? kotlinx.serialization.json.JsonPrimitive)
-            ?.takeIf { it.isString }
-            ?.content
-            ?.trim()
-            ?.lowercase()
-    }.getOrNull()
-
     suspend fun refreshToken(
         staleAccessToken: String? = token,
-        force: Boolean = false
+        force: Boolean = false,
+        caller: String = "coroutine"
     ): MangaBakaToken? = withContext(Dispatchers.IO) {
-        when (val result = refreshTokenBlocking(staleAccessToken = staleAccessToken, force = force)) {
+        when (val result = refreshTokenBlocking(staleAccessToken = staleAccessToken, force = force, caller = caller)) {
             is RefreshResult.Success -> result.token
             RefreshResult.Revoked, RefreshResult.TransientError -> null
         }
@@ -313,16 +440,25 @@ object MangaBaka {
         avatar = PrefManager.getVal(PrefName.MangaBakaAvatar, null as String?)
         userId = PrefManager.getVal(PrefName.MangaBakaUserId, null as String?)
 
+        MangaBakaAuthDiagnostics.record(
+            event = "HYDRATE",
+            caller = "startup",
+            hasAccessToken = saved.accessToken.isNotBlank(),
+            hasRefreshToken = !saved.refreshToken.isNullOrBlank(),
+            expiresAtMs = saved.expiresIn,
+            hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(saved.scope)
+        )
+
         if (isTokenNearExpiry(saved.expiresIn)) {
             val result = withContext(Dispatchers.IO) {
-                refreshTokenBlocking(staleAccessToken = saved.accessToken, force = false)
+                refreshTokenBlocking(staleAccessToken = saved.accessToken, force = false, caller = "startup")
             }
             if (result is RefreshResult.Revoked) {
                 return false
             }
             // On TransientError, keep saved credentials & in-memory token so the user stays logged in.
         }
-        return token != null
+        return currentAccessToken() != null
     }
 
     /** Everything the app asks for. Stacks need stack.read / stack.write, added later than the rest. */
@@ -334,56 +470,127 @@ object MangaBaka {
      * A token that does not list its scopes is assumed to have them.
      */
     fun hasScope(scope: String): Boolean {
-        val granted = loadSavedToken()?.scope ?: return token != null
+        val granted = loadSavedToken()?.scope ?: return currentAccessToken() != null
         return granted.split(' ').contains(scope)
     }
 
-    fun removeSavedToken() {
-        token = null
-        username = null
-        avatar = null
-        userId = null
-        chaptersRead = null
-        lists.clear()
-        PrefManager.commitProtected {
-            remove(PrefName.MangaBakaToken.name)
-            remove(PrefName.MangaBakaAccessToken.name)
-            remove(PrefName.MangaBakaRefreshToken.name)
-            remove(PrefName.MangaBakaExpiresAt.name)
-            remove(PrefName.MangaBakaScope.name)
-            remove(PrefName.MangaBakaUserName.name)
-            remove(PrefName.MangaBakaAvatar.name)
-            remove(PrefName.MangaBakaUserId.name)
-            remove(PrefName.MangaBakaCodeChallenge.name)
+    fun removeSavedToken(reason: String = "user_logout") {
+        refreshLock.withLock {
+            val hadAccess = !token.isNullOrBlank() ||
+                !PrefManager.getVal(PrefName.MangaBakaAccessToken, null as String?).isNullOrBlank()
+            val hadRefresh = !PrefManager.getVal(PrefName.MangaBakaRefreshToken, null as String?).isNullOrBlank()
+            MangaBakaAuthDiagnostics.record(
+                event = if (reason.startsWith("refresh_revoked")) "LOGOUT_REVOKED" else "LOGOUT_USER",
+                caller = reason,
+                hasAccessToken = hadAccess,
+                hasRefreshToken = hadRefresh,
+                clearReason = reason,
+                warn = reason.startsWith("refresh_revoked")
+            )
+            token = null
+            username = null
+            avatar = null
+            userId = null
+            chaptersRead = null
+            lastRefreshedAtMs = 0L
+            lists.clear()
+            PrefManager.commitProtected {
+                remove(PrefName.MangaBakaToken.name)
+                remove(PrefName.MangaBakaAccessToken.name)
+                remove(PrefName.MangaBakaRefreshToken.name)
+                remove(PrefName.MangaBakaExpiresAt.name)
+                remove(PrefName.MangaBakaScope.name)
+                remove(PrefName.MangaBakaUserName.name)
+                remove(PrefName.MangaBakaAvatar.name)
+                remove(PrefName.MangaBakaUserId.name)
+                remove(PrefName.MangaBakaCodeChallenge.name)
+            }
         }
     }
 
-    fun saveResponse(res: MangaBakaToken) {
-        val expiresAt = when {
-            res.expiresIn > EPOCH_MS_THRESHOLD -> res.expiresIn
-            res.expiresIn > 0L -> System.currentTimeMillis() + (res.expiresIn * 1000L)
-            else -> System.currentTimeMillis() + (3600L * 1000L)
+    /**
+     * Atomically persists a MangaBaka token session to protected SharedPreferences with read-back
+     * verification and updates in-memory [token].
+     *
+     * When [preserveExistingRefreshToken] is `true`, an omitted/blank `refreshToken` or `scope`
+     * will never erase the currently persisted value.
+     */
+    fun saveResponse(
+        res: MangaBakaToken,
+        preserveExistingRefreshToken: Boolean = true,
+        caller: String = "save_response"
+    ): Boolean = refreshLock.withLock {
+        val nowMs = System.currentTimeMillis()
+        val expiresAt = MangaBakaAuthPolicy.normalizeExpiresAtMs(res.expiresIn, nowMs)
+        val existingRefresh = if (preserveExistingRefreshToken) {
+            PrefManager.getVal(PrefName.MangaBakaRefreshToken, null as String?)?.takeIf { it.isNotBlank() }
+        } else {
+            null
         }
-        res.expiresIn = expiresAt
-        val stored = res.copy(expiresIn = expiresAt)
+        val existingScope = if (preserveExistingRefreshToken) {
+            PrefManager.getVal(PrefName.MangaBakaScope, null as String?)?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val effectiveRefresh = res.refreshToken?.takeIf { it.isNotBlank() } ?: existingRefresh
+        val effectiveScope = res.scope?.takeIf { it.isNotBlank() } ?: existingScope
+
+        val stored = res.copy(
+            expiresIn = expiresAt,
+            refreshToken = effectiveRefresh,
+            scope = effectiveScope
+        )
         val encoded = PrefManager.encodeSerializable(stored)
-        PrefManager.commitProtected {
+        val committed = PrefManager.commitProtected {
             putString(PrefName.MangaBakaAccessToken.name, stored.accessToken)
             if (!stored.refreshToken.isNullOrBlank()) {
                 putString(PrefName.MangaBakaRefreshToken.name, stored.refreshToken)
-            } else {
+            } else if (!preserveExistingRefreshToken) {
                 remove(PrefName.MangaBakaRefreshToken.name)
             }
             putLong(PrefName.MangaBakaExpiresAt.name, expiresAt)
             if (!stored.scope.isNullOrBlank()) {
                 putString(PrefName.MangaBakaScope.name, stored.scope)
-            } else {
+            } else if (!preserveExistingRefreshToken) {
                 remove(PrefName.MangaBakaScope.name)
             }
             if (encoded != null) {
                 putString(PrefName.MangaBakaToken.name, encoded)
             }
+            if (caller == "login") {
+                remove(PrefName.MangaBakaCodeChallenge.name)
+            }
         }
+        val readBackAccess = PrefManager.getVal(PrefName.MangaBakaAccessToken, null as String?)
+        val readBackRefresh = PrefManager.getVal(PrefName.MangaBakaRefreshToken, null as String?)
+        val verified = committed &&
+            readBackAccess == stored.accessToken &&
+            (stored.refreshToken.isNullOrBlank() || readBackRefresh == stored.refreshToken)
+
         token = stored.accessToken
+        if (caller == "login" || !verified) {
+            val rawLifetimeMs = if (res.expiresIn in 1L..MangaBakaAuthPolicy.EPOCH_SECONDS_THRESHOLD) {
+                res.expiresIn * 1_000L
+            } else {
+                null
+            }
+            if (caller == "login") lastRefreshedAtMs = nowMs
+            MangaBakaAuthDiagnostics.record(
+                event = if (!verified) "SAVE_FAILED" else "LOGIN_SAVED",
+                caller = caller,
+                hasAccessToken = stored.accessToken.isNotBlank(),
+                hasRefreshToken = !stored.refreshToken.isNullOrBlank(),
+                expiresAtMs = expiresAt,
+                lifetimeMs = rawLifetimeMs,
+                hasOfflineAccess = MangaBakaAuthPolicy.hasOfflineAccess(stored.scope),
+                persistedOk = verified,
+                warn = !verified || stored.refreshToken.isNullOrBlank()
+            )
+        }
+        verified
     }
+
+    fun authDiagnosticSummary(): String = MangaBakaAuthDiagnostics.compactSummary(loadSavedToken())
+
+    fun authDiagnosticReport(): String = MangaBakaAuthDiagnostics.fullReport(loadSavedToken())
 }
